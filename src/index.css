@@ -46,3 +46,42 @@
 .mobile-content-pad {
   padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
 }
+
+/* Wydruk urzędowej tabeli 17-kolumnowej w orientacji A4 poziomo */
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+
+  html,
+  body {
+    background-color: #ffffff !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-full {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+    overflow: visible !important;
+  }
+
+  .print-full table {
+    min-width: 0 !important;
+    width: 100% !important;
+    font-size: 7.5pt !important;
+  }
+
+  .print-full th,
+  .print-full td {
+    padding: 3px 4px !important;
+  }
+
+  .lg\:pl-68 {
+    padding-left: 0 !important;
+  }
+}

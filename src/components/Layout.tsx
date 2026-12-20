@@ -17,6 +17,7 @@ interface LayoutProps {
   onNavigate: (route: AppRoute) => void;
   settings: AppSettings;
   issueCount: number;
+  editingEntrySummary?: string | null;
   onOpenOnboarding: () => void;
   children: ReactNode;
 }
@@ -53,6 +54,7 @@ export function Layout({
   onNavigate,
   settings,
   issueCount,
+  editingEntrySummary,
   onOpenOnboarding,
   children,
 }: LayoutProps) {
@@ -94,7 +96,13 @@ export function Layout({
     },
   ];
 
-  const meta = ROUTE_META[activeRoute];
+  const meta =
+    activeRoute === 'quick-add' && editingEntrySummary
+      ? {
+          title: 'Edycja wpisu w ewidencji',
+          subtitle: `Edytujesz ${editingEntrySummary} — zmiany zapiszą się w bazie i Dzienniku zmian`,
+        }
+      : ROUTE_META[activeRoute];
   const entityLabel =
     settings.entityType === 'OSOBA_FIZYCZNA'
       ? `${settings.firstName} ${settings.lastName}`.trim() || 'JDG'
@@ -103,7 +111,7 @@ export function Layout({
   return (
     <div className="flex min-h-dvh w-full bg-[#F8FAFC] text-slate-900">
       {/* Pasek boczny — Desktop (lg+) */}
-      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-68 lg:flex-col bg-[#0F2942] text-white">
+      <aside className="no-print hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-68 lg:flex-col bg-[#0F2942] text-white">
         <div className="flex items-center gap-3 px-6 py-6 border-b border-white/10">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-500/20 text-teal-300 ring-1 ring-teal-400/30">
             <ShieldCheck className="h-6 w-6" />
@@ -168,7 +176,7 @@ export function Layout({
       {/* Główny obszar treści */}
       <div className="flex min-w-0 flex-1 flex-col lg:pl-68">
         {/* Górny pasek mobilny z bezpiecznym marginesem iPhone */}
-        <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 backdrop-blur-md lg:hidden safe-top">
+        <header className="no-print sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 backdrop-blur-md lg:hidden safe-top">
           <div className="flex h-14 items-center justify-between safe-x">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0F2942] text-teal-300">
@@ -207,7 +215,7 @@ export function Layout({
         </header>
 
         {/* Nagłówek desktopowy */}
-        <header className="hidden lg:flex lg:items-center lg:justify-between border-b border-slate-200/80 bg-white px-8 py-5">
+        <header className="no-print hidden lg:flex lg:items-center lg:justify-between border-b border-slate-200/80 bg-white px-8 py-5">
           <div>
             <h1 className="text-xl font-semibold tracking-tight text-slate-900">
               {meta.title}
@@ -236,10 +244,10 @@ export function Layout({
 
         {/* Pasek informacyjny o danych przykładowych */}
         {settings.isDemoData && (
-          <div className="border-b border-amber-200/80 bg-amber-50/90 px-4 py-2 text-xs text-amber-900 lg:px-8">
+          <div className="no-print border-b border-amber-200/80 bg-amber-50/90 px-4 py-2 text-xs text-amber-900 lg:px-8">
             <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
               <span>
-                <strong>Podgląd Etapu 1:</strong> widzisz przykładowe wpisy testowe, żeby łatwo ocenić wygląd i działanie aplikacji.
+                <strong>Tryb demonstracyjny:</strong> widzisz przykładowe wpisy testowe, zapisane lokalnie w Twojej przeglądarce (IndexedDB).
               </span>
               <button
                 type="button"
@@ -253,7 +261,7 @@ export function Layout({
         )}
 
         {/* Treść wybranego ekranu */}
-        <main className="mx-auto w-full max-w-7xl flex-1 safe-x py-5 lg:px-8 lg:py-7 mobile-content-pad lg:pb-10">
+        <main className="print-full mx-auto w-full max-w-7xl flex-1 safe-x py-5 lg:px-8 lg:py-7 mobile-content-pad lg:pb-10">
           {children}
         </main>
       </div>
@@ -261,7 +269,7 @@ export function Layout({
       {/* Dolna nawigacja mobilna z bezpiecznym marginesem iPhone */}
       <nav
         aria-label="Nawigacja mobilna"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md lg:hidden safe-bottom"
+        className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md lg:hidden safe-bottom"
       >
         <div className="mx-auto grid max-w-lg grid-cols-5 items-end px-1 pt-1.5 pb-1.5">
           {mobileNavItems.map((item) => {

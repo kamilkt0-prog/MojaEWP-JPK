@@ -9,14 +9,17 @@ import {
   db,
   deleteFixedAsset,
   ensureInitialData,
+  exportFullBackup,
+  importFullBackup,
   resetDemoData,
   saveSettings,
   toggleEntryStatus,
   updateFixedAsset,
+  updateRevenueEntry,
 } from './db/database';
 import { validateFixedAsset } from './domain/jpkStValidators';
 import { DEFAULT_SETTINGS, normalizeSettings } from './domain/sampleData';
-import type { AppRoute, AppSettings } from './domain/types';
+import type { AppRoute, AppSettings, RevenueEntry } from './domain/types';
 import { validateEntry, validateSettingsForJpk } from './domain/validators';
 import { DashboardPage } from './pages/DashboardPage';
 import { FixedAssetsPage } from './pages/FixedAssetsPage';
@@ -29,10 +32,21 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [activeRoute, setActiveRoute] = useState<AppRoute>('dashboard');
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<RevenueEntry | null>(null);
+  const [lastEditedNotice, setLastEditedNotice] = useState<{
+    entryId: string;
+    message: string;
+  } | null>(null);
 
   useEffect(() => {
     void ensureInitialData().then(() => setReady(true));
   }, []);
+
+  useEffect(() => {
+    if (!lastEditedNotice) return;
+    const timer = window.setTimeout(() => setLastEditedNotice(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [lastEditedNotice]);
 
   const rawSettings = useLiveQuery(() => db.settings.get('default'), []);
   const settings = useMemo(
@@ -41,6 +55,8 @@ export function App() {
   );
   const entries = useLiveQuery(() => db.entries.toArray(), []) ?? [];
   const fixedAssets = useLiveQuery(() => db.fixedAssets.toArray(), []) ?? [];
+  const auditLogs =
+    useLiveQuery(() => db.auditLogs.orderBy('timestamp').reverse().toArray(), []) ?? [];
 
   const ewpIssues = useMemo(() => {
     const list = [...validateSettingsForJpk(settings)];
@@ -58,11 +74,28 @@ export function App() {
     return list;
   }, [settings, fixedAssets]);
 
-  const totalIssueCount = ewpIssues.length + stIssues.length - validateSettingsForJpk(settings).length;
+  const totalIssueCount =
+    ewpIssues.length + stIssues.length - validateSettingsForJpk(settings).length;
 
   const handleSaveSettings = async (next: AppSettings) => {
     await saveSettings(next);
   };
+
+  const handleNavigate = (route: AppRoute) => {
+    if (route === 'quick-add') {
+      setEditingEntry(null);
+    }
+    setActiveRoute(route);
+  };
+
+  const handleEditEntry = (entry: RevenueEntry) => {
+    setEditingEntry(entry);
+    setActiveRoute('quick-add');
+  };
+
+  const editingEntrySummary = editingEntry
+    ? `${editingEntry.documentNumber} (Lp. ${editingEntry.lp})`
+    : null;
 
   if (!ready) {
     return (
@@ -79,9 +112,10 @@ export function App() {
     <>
       <Layout
         activeRoute={activeRoute}
-        onNavigate={setActiveRoute}
+        onNavigate={handleNavigate}
         settings={settings}
         issueCount={Math.max(0, totalIssueCount)}
+        editingEntrySummary={editingEntrySummary}
         onOpenOnboarding={() => setShowOnboarding(true)}
       >
         {activeRoute === 'dashboard' && (
@@ -90,14 +124,17 @@ export function App() {
             entries={entries}
             fixedAssets={fixedAssets}
             issues={ewpIssues}
-            onNavigate={setActiveRoute}
+            onNavigate={handleNavigate}
           />
         )}
         {activeRoute === 'ledger' && (
           <LedgerPage
             settings={settings}
             entries={entries}
+            lastEditedNotice={lastEditedNotice}
+            onDismissNotice={() => setLastEditedNotice(null)}
             onToggleStatus={toggleEntryStatus}
+            onEditEntry={handleEditEntry}
           />
         )}
         {activeRoute === 'fixed-assets' && (
@@ -115,10 +152,25 @@ export function App() {
           <QuickAddPage
             settings={settings}
             existingEntries={entries}
+            editingEntry={editingEntry}
             onAddEntry={async (entry) => {
               await addRevenueEntry(entry);
             }}
-            onSaved={() => setActiveRoute('ledger')}
+            onUpdateEntry={async (updated) => {
+              await updateRevenueEntry(updated);
+              setLastEditedNotice({
+                entryId: updated.id,
+                message: `Zapisano zmiany we wpisie ${updated.documentNumber} (Lp. ${updated.lp}).`,
+              });
+            }}
+            onSaved={() => {
+              setEditingEntry(null);
+              setActiveRoute('ledger');
+            }}
+            onCancel={() => {
+              setEditingEntry(null);
+              setActiveRoute('ledger');
+            }}
           />
         )}
         {activeRoute === 'jpk-center' && (
@@ -133,10 +185,13 @@ export function App() {
         {activeRoute === 'settings' && (
           <SettingsPage
             settings={settings}
+            auditLogs={auditLogs}
             onSave={handleSaveSettings}
             onOpenOnboarding={() => setShowOnboarding(true)}
             onResetDemo={resetDemoData}
             onClearEntries={clearAllEntries}
+            onExportBackup={exportFullBackup}
+            onImportBackup={importFullBackup}
           />
         )}
       </Layout>

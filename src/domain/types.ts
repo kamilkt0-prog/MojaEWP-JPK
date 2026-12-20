@@ -189,3 +189,40 @@ export type AppRoute =
   | 'quick-add'
   | 'jpk-center'
   | 'settings';
+
+export type AuditEntityType =
+  | 'REVENUE_ENTRY'
+  | 'FIXED_ASSET'
+  | 'SETTINGS'
+  | 'BACKUP';
+
+export type AuditAction =
+  | 'CREATE'
+  | 'UPDATE'
+  | 'CANCEL'
+  | 'RESTORE'
+  | 'DELETE'
+  | 'BACKUP_EXPORT'
+  | 'BACKUP_IMPORT'
+  | 'RESET_DEMO'
+  | 'CLEAR';
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  entityType: AuditEntityType;
+  entityId: string;
+  action: AuditAction;
+  summary: string;
+  details?: string;
+}
+
+export interface BackupPayload {
+  schemaVersion: 1;
+  app: 'MojaEWP-JPK';
+  exportedAt: string;
+  settings: AppSettings;
+  entries: RevenueEntry[];
+  fixedAssets: FixedAssetEntry[];
+  auditLogs: AuditLogEntry[];
+}
