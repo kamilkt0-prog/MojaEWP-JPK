@@ -16,6 +16,7 @@ import type {
   BackupPayload,
   FixedAssetEntry,
   RevenueEntry,
+  UpoRecord,
 } from '../domain/types';
 
 export class MojaEwpDatabase extends Dexie {
@@ -23,6 +24,7 @@ export class MojaEwpDatabase extends Dexie {
   entries!: Table<RevenueEntry, string>;
   fixedAssets!: Table<FixedAssetEntry, string>;
   auditLogs!: Table<AuditLogEntry, string>;
+  upoVault!: Table<UpoRecord, string>;
 
   constructor() {
     super('MojaEwpJpkDb');
@@ -40,6 +42,13 @@ export class MojaEwpDatabase extends Dexie {
       entries: 'id, lp, revenueDate, entryDate, documentNumber, documentType, status',
       fixedAssets: 'id, lp, assetKind, acceptanceDate, acquisitionType',
       auditLogs: 'id, timestamp, entityType, entityId, action',
+    });
+    this.version(4).stores({
+      settings: 'id',
+      entries: 'id, lp, revenueDate, entryDate, documentNumber, documentType, status',
+      fixedAssets: 'id, lp, assetKind, acceptanceDate, acquisitionType',
+      auditLogs: 'id, timestamp, entityType, entityId, action',
+      upoVault: 'id, jpkType, taxYear, uploadedAt',
     });
   }
 }
@@ -347,6 +356,51 @@ export async function clearAllFixedAssets(): Promise<void> {
   });
 }
 
+export async function addUpoRecord(
+  record: Omit<UpoRecord, 'id' | 'uploadedAt'>,
+): Promise<UpoRecord> {
+  const now = new Date().toISOString();
+  const created: UpoRecord = {
+    ...record,
+    id: crypto.randomUUID(),
+    uploadedAt: now,
+  };
+  await db.transaction('rw', db.upoVault, db.auditLogs, async () => {
+    await db.upoVault.add(created);
+    await db.auditLogs.add(
+      createAuditEvent(
+        'UPO',
+        created.id,
+        'CREATE',
+        `Zarchiwizowano UPO w Sejfie: ${created.upoFileName} (${created.jpkType} ${created.taxYear})`,
+        `Powiązano z ${created.xmlFileName} • SHA-256: ${created.xmlSha256.slice(0, 12)}…`,
+        now,
+      ),
+    );
+  });
+  return created;
+}
+
+export async function deleteUpoRecord(id: string): Promise<void> {
+  const now = new Date().toISOString();
+  await db.transaction('rw', db.upoVault, db.auditLogs, async () => {
+    const existing = await db.upoVault.get(id);
+    await db.upoVault.delete(id);
+    if (existing) {
+      await db.auditLogs.add(
+        createAuditEvent(
+          'UPO',
+          existing.id,
+          'DELETE',
+          `Usunięto UPO z Sejfu: ${existing.upoFileName}`,
+          `${existing.jpkType} ${existing.taxYear} (${existing.dateFrom} — ${existing.dateTo})`,
+          now,
+        ),
+      );
+    }
+  });
+}
+
 export async function exportFullBackup(): Promise<BackupPayload> {
   const now = new Date().toISOString();
   return db.transaction(
@@ -355,18 +409,20 @@ export async function exportFullBackup(): Promise<BackupPayload> {
     db.entries,
     db.fixedAssets,
     db.auditLogs,
+    db.upoVault,
     async () => {
       const rawSettings = await db.settings.get('default');
       const settings = rawSettings ? normalizeSettings(rawSettings) : DEFAULT_SETTINGS;
       const entries = await db.entries.toArray();
       const fixedAssets = await db.fixedAssets.toArray();
+      const upoVault = await db.upoVault.toArray();
 
       const exportEvent = createAuditEvent(
         'BACKUP',
         'json-export',
         'BACKUP_EXPORT',
         'Wyeksportowano kopię zapasową JSON',
-        `${entries.length} przychodów • ${fixedAssets.length} składników ST/WNiP`,
+        `${entries.length} przychodów • ${fixedAssets.length} ST/WNiP • ${upoVault.length} UPO`,
         now,
       );
       await db.auditLogs.add(exportEvent);
@@ -377,6 +433,7 @@ export async function exportFullBackup(): Promise<BackupPayload> {
         entries,
         fixedAssets,
         auditLogs,
+        upoVault,
         exportedAt: now,
       });
     },
@@ -391,11 +448,13 @@ export async function importFullBackup(payload: BackupPayload): Promise<void> {
     db.entries,
     db.fixedAssets,
     db.auditLogs,
+    db.upoVault,
     async () => {
       await db.settings.clear();
       await db.entries.clear();
       await db.fixedAssets.clear();
       await db.auditLogs.clear();
+      await db.upoVault.clear();
 
       await db.settings.put(normalizeSettings(payload.settings));
       if (payload.entries.length > 0) {
@@ -407,6 +466,9 @@ export async function importFullBackup(payload: BackupPayload): Promise<void> {
       if (payload.auditLogs.length > 0) {
         await db.auditLogs.bulkPut(payload.auditLogs);
       }
+      if (payload.upoVault.length > 0) {
+        await db.upoVault.bulkPut(payload.upoVault);
+      }
 
       const exportedDate = payload.exportedAt.slice(0, 10);
       await db.auditLogs.add(
@@ -414,7 +476,7 @@ export async function importFullBackup(payload: BackupPayload): Promise<void> {
           'BACKUP',
           'json-import',
           'BACKUP_IMPORT',
-          `Odtworzono kopię zapasową z ${exportedDate}: ${payload.entries.length} przychodów, ${payload.fixedAssets.length} ST/WNiP`,
+          `Odtworzono kopię zapasową z ${exportedDate}: ${payload.entries.length} przychodów, ${payload.fixedAssets.length} ST/WNiP, ${payload.upoVault.length} UPO`,
           `Zachowano ${payload.auditLogs.length} archiwalnych wpisów dziennika zmian.`,
           now,
         ),

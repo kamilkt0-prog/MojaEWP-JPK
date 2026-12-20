@@ -88,6 +88,7 @@ export interface AppSettings {
   onboardingCompleted: boolean;
   taxYear: number;
   isDemoData: boolean;
+  googleDriveClientId?: string;
 }
 
 export type JpkCelZlozenia = '0' | '1' | '2';
@@ -194,7 +195,26 @@ export type AuditEntityType =
   | 'REVENUE_ENTRY'
   | 'FIXED_ASSET'
   | 'SETTINGS'
-  | 'BACKUP';
+  | 'BACKUP'
+  | 'UPO';
+
+export interface UpoRecord {
+  id: string;
+  jpkType: 'JPK_EWP' | 'JPK_ST';
+  taxYear: number;
+  celZlozenia: JpkCelZlozenia;
+  dateFrom: string;
+  dateTo: string;
+  xmlFileName: string;
+  xmlSha256: string;
+  upoFileName: string;
+  upoMimeType: string;
+  upoContentBase64: string;
+  upoSizeBytes: number;
+  referenceNumber?: string;
+  uploadedAt: string;
+  notes?: string;
+}
 
 export type AuditAction =
   | 'CREATE'
@@ -225,4 +245,5 @@ export interface BackupPayload {
   entries: RevenueEntry[];
   fixedAssets: FixedAssetEntry[];
   auditLogs: AuditLogEntry[];
+  upoVault: UpoRecord[];
 }

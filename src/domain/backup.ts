@@ -6,6 +6,7 @@ import type {
   BackupPayload,
   FixedAssetEntry,
   RevenueEntry,
+  UpoRecord,
 } from './types';
 
 const safeIntegerSchema = z
@@ -100,7 +101,7 @@ const fixedAssetSchema = z.object({
 const auditLogEntrySchema = z.object({
   id: z.string().min(1),
   timestamp: z.string().min(1),
-  entityType: z.enum(['REVENUE_ENTRY', 'FIXED_ASSET', 'SETTINGS', 'BACKUP']),
+  entityType: z.enum(['REVENUE_ENTRY', 'FIXED_ASSET', 'SETTINGS', 'BACKUP', 'UPO']),
   entityId: z.string().min(1),
   action: z.enum([
     'CREATE',
@@ -145,6 +146,25 @@ const appSettingsSchema = z.object({
   onboardingCompleted: z.boolean(),
   taxYear: safeIntegerSchema.refine((v) => v >= 2020 && v <= 2050),
   isDemoData: z.boolean(),
+  googleDriveClientId: z.string().optional(),
+});
+
+const upoRecordSchema = z.object({
+  id: z.string().min(1),
+  jpkType: z.enum(['JPK_EWP', 'JPK_ST']),
+  taxYear: safeIntegerSchema.refine((v) => v >= 2020 && v <= 2050),
+  celZlozenia: z.enum(['0', '1', '2']),
+  dateFrom: z.string().min(1),
+  dateTo: z.string().min(1),
+  xmlFileName: z.string().min(1),
+  xmlSha256: z.string().min(1),
+  upoFileName: z.string().min(1),
+  upoMimeType: z.string().min(1),
+  upoContentBase64: z.string().min(1),
+  upoSizeBytes: safeIntegerSchema.refine((v) => v >= 0),
+  referenceNumber: z.string().optional(),
+  uploadedAt: z.string().min(1),
+  notes: z.string().optional(),
 });
 
 export const BackupPayloadSchema = z.object({
@@ -155,6 +175,7 @@ export const BackupPayloadSchema = z.object({
   entries: z.array(revenueEntrySchema),
   fixedAssets: z.array(fixedAssetSchema),
   auditLogs: z.array(auditLogEntrySchema).default([]),
+  upoVault: z.array(upoRecordSchema).default([]),
 });
 
 export function createBackupPayload(params: {
@@ -162,6 +183,7 @@ export function createBackupPayload(params: {
   entries: readonly RevenueEntry[];
   fixedAssets: readonly FixedAssetEntry[];
   auditLogs: readonly AuditLogEntry[];
+  upoVault?: readonly UpoRecord[];
   exportedAt?: string;
 }): BackupPayload {
   return {
@@ -172,6 +194,7 @@ export function createBackupPayload(params: {
     entries: [...params.entries],
     fixedAssets: [...params.fixedAssets],
     auditLogs: [...params.auditLogs],
+    upoVault: [...(params.upoVault ?? [])],
   };
 }
 
@@ -223,6 +246,7 @@ export function parseAndValidateBackupJson(rawText: string): BackupParseResult {
       entries: result.data.entries,
       fixedAssets: result.data.fixedAssets,
       auditLogs: result.data.auditLogs,
+      upoVault: result.data.upoVault,
     },
   };
 }

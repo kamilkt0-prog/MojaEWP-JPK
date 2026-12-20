@@ -4,8 +4,13 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Cloud,
   Download,
+  FolderOpen,
   History,
+  Lock,
   RotateCcw,
   Save,
   Search,
@@ -18,6 +23,12 @@ import {
   parseAndValidateBackupJson,
   serializeBackupJson,
 } from '../domain/backup';
+import {
+  decryptBackupJson,
+  encryptBackupJson,
+  isEncryptedBackupJson,
+  MIN_BACKUP_PASSWORD_LENGTH,
+} from '../domain/backupCrypto';
 import { getTaxOfficeName, RYCZALT_RATES, TAX_OFFICES } from '../domain/dictionaries';
 import {
   calculateHealthDeduction50Grosze,
@@ -33,6 +44,19 @@ import type {
   RyczaltRate,
 } from '../domain/types';
 import { isValidPolishNip } from '../domain/validators';
+import {
+  type BackupDirectoryHandle,
+  isDirectoryPickerSupported,
+  pickBackupDirectory,
+  writeTextFileToDirectory,
+} from '../utils/folderBackup';
+import {
+  downloadGoogleDriveFile,
+  type GoogleDriveBackupItem,
+  listGoogleDriveBackups,
+  requestGoogleDriveAccessToken,
+  uploadBackupToGoogleDrive,
+} from '../utils/googleDriveBackup';
 
 interface SettingsPageProps {
   settings: AppSettings;
@@ -106,17 +130,37 @@ export function SettingsPage({
   const [officeQuery, setOfficeQuery] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
 
-  // Stan kopii zapasowej i Dziennika zmian
+  // Stan kopii zapasowej, szyfrowania AES-256, folderu i Dysku Google
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [encryptEnabled, setEncryptEnabled] = useState(false);
+  const [encryptPassword, setEncryptPassword] = useState('');
+  const [encryptPasswordConfirm, setEncryptPasswordConfirm] = useState('');
+  const [backupBusy, setBackupBusy] = useState(false);
   const [backupNotice, setBackupNotice] = useState<{
     kind: 'ok' | 'error';
     message: string;
   } | null>(null);
   const [pendingImport, setPendingImport] = useState<BackupPayload | null>(null);
+  const [pendingEncryptedRaw, setPendingEncryptedRaw] = useState<string | null>(null);
+  const [decryptPassword, setDecryptPassword] = useState('');
+  const [selectedDir, setSelectedDir] = useState<{
+    handle: BackupDirectoryHandle;
+    name: string;
+  } | null>(null);
+
+  // Opcjonalny Dysk Google (drive.file)
+  const [showGooglePanel, setShowGooglePanel] = useState(false);
+  const [driveClientId, setDriveClientId] = useState(settings.googleDriveClientId ?? '');
+  const [driveToken, setDriveToken] = useState<string | null>(null);
+  const [driveFiles, setDriveFiles] = useState<GoogleDriveBackupItem[] | null>(null);
+  const [driveBusy, setDriveBusy] = useState(false);
+
   const [showAllAudit, setShowAllAudit] = useState(false);
+  const dirPickerSupported = isDirectoryPickerSupported();
 
   useEffect(() => {
     setDraft(settings);
+    setDriveClientId(settings.googleDriveClientId ?? '');
     setSocialText(
       settings.zus.socialMonthlyGrosze > 0
         ? formatGroszePln(settings.zus.socialMonthlyGrosze, false)
@@ -177,6 +221,7 @@ export function SettingsPage({
     setZusError(null);
     await onSave({
       ...draft,
+      googleDriveClientId: driveClientId.trim() || undefined,
       zus: {
         ...draft.zus,
         socialMonthlyGrosze: previewSocialGrosze,
@@ -187,46 +232,188 @@ export function SettingsPage({
     setTimeout(() => setSavedNotice(false), 3000);
   };
 
+  const prepareBackupContent = async (): Promise<{
+    payload: BackupPayload;
+    content: string;
+    fileName: string;
+    encrypted: boolean;
+  } | null> => {
+    if (encryptEnabled) {
+      if (encryptPassword.length < MIN_BACKUP_PASSWORD_LENGTH) {
+        setBackupNotice({
+          kind: 'error',
+          message: `Hasło szyfrowania AES-256 musi mieć co najmniej ${MIN_BACKUP_PASSWORD_LENGTH} znaków.`,
+        });
+        return null;
+      }
+      if (encryptPassword !== encryptPasswordConfirm) {
+        setBackupNotice({
+          kind: 'error',
+          message: 'Wpisane hasła szyfrowania nie są identyczne.',
+        });
+        return null;
+      }
+    }
+
+    const payload = await onExportBackup();
+    const plainJson = serializeBackupJson(payload);
+    const datePart = payload.exportedAt.slice(0, 10);
+
+    if (encryptEnabled) {
+      const content = await encryptBackupJson(
+        plainJson,
+        encryptPassword,
+        payload.exportedAt,
+      );
+      return {
+        payload,
+        content,
+        fileName: `MojaEWP_JPK_kopia_${datePart}.enc.json`,
+        encrypted: true,
+      };
+    }
+
+    return {
+      payload,
+      content: plainJson,
+      fileName: `MojaEWP_JPK_kopia_${datePart}.json`,
+      encrypted: false,
+    };
+  };
+
   const handleExportClick = async () => {
     setBackupNotice(null);
+    setBackupBusy(true);
     try {
-      const payload = await onExportBackup();
-      const json = serializeBackupJson(payload);
-      const datePart = payload.exportedAt.slice(0, 10);
-      const fileName = `MojaEWP_JPK_kopia_${datePart}.json`;
-      downloadJsonFile(json, fileName);
+      const prepared = await prepareBackupContent();
+      if (!prepared) return;
+      downloadJsonFile(prepared.content, prepared.fileName);
       setBackupNotice({
         kind: 'ok',
-        message: `Pobrano kopię zapasową ${fileName} (${payload.entries.length} przychodów, ${payload.fixedAssets.length} składników ST/WNiP).`,
+        message: `Pobrano ${prepared.encrypted ? 'zaszyfrowaną (AES-256) ' : ''}kopię ${prepared.fileName} (${prepared.payload.entries.length} przychodów, ${prepared.payload.fixedAssets.length} ST/WNiP, ${prepared.payload.upoVault.length} UPO).`,
       });
-    } catch {
+    } catch (err) {
       setBackupNotice({
         kind: 'error',
-        message: 'Nie udało się wyeksportować kopii zapasowej.',
+        message:
+          err instanceof Error ? err.message : 'Nie udało się wyeksportować kopii zapasowej.',
+      });
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handlePickFolder = async () => {
+    setBackupNotice(null);
+    try {
+      const picked = await pickBackupDirectory();
+      if (picked) {
+        setSelectedDir(picked);
+        setBackupNotice({
+          kind: 'ok',
+          message: `Wybrano folder „${picked.name}”. Kliknij „Zapisz kopię w folderze”, aby zapisać plik.`,
+        });
+      }
+    } catch (err) {
+      setBackupNotice({
+        kind: 'error',
+        message:
+          err instanceof Error ? err.message : 'Nie udało się wybrać folderu.',
       });
     }
   };
 
+  const handleSaveToFolder = async () => {
+    if (!selectedDir) return;
+    setBackupNotice(null);
+    setBackupBusy(true);
+    try {
+      const prepared = await prepareBackupContent();
+      if (!prepared) return;
+      await writeTextFileToDirectory(
+        selectedDir.handle,
+        prepared.fileName,
+        prepared.content,
+      );
+      setBackupNotice({
+        kind: 'ok',
+        message: `Zapisano ${prepared.encrypted ? 'zaszyfrowaną (AES-256) ' : ''}kopię „${prepared.fileName}” w folderze „${selectedDir.name}”.`,
+      });
+    } catch (err) {
+      setBackupNotice({
+        kind: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się zapisać pliku w wybranym folderze.',
+      });
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const processLoadedBackupText = (rawText: string) => {
+    setPendingImport(null);
+    setPendingEncryptedRaw(null);
+    setDecryptPassword('');
+
+    if (isEncryptedBackupJson(rawText)) {
+      setPendingEncryptedRaw(rawText);
+      setBackupNotice({
+        kind: 'ok',
+        message: 'Wykryto zaszyfrowaną kopię AES-256. Wpisz hasło poniżej, aby ją odszyfrować.',
+      });
+      return;
+    }
+
+    const parsed = parseAndValidateBackupJson(rawText);
+    if (!parsed.ok) {
+      setBackupNotice({ kind: 'error', message: parsed.error });
+      return;
+    }
+    setPendingImport(parsed.data);
+  };
+
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setBackupNotice(null);
-    setPendingImport(null);
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
 
     try {
       const rawText = await file.text();
-      const parsed = parseAndValidateBackupJson(rawText);
-      if (!parsed.ok) {
-        setBackupNotice({ kind: 'error', message: parsed.error });
-        return;
-      }
-      setPendingImport(parsed.data);
+      processLoadedBackupText(rawText);
     } catch {
       setBackupNotice({
         kind: 'error',
         message: 'Nie udało się odczytać wybranego pliku.',
       });
+    }
+  };
+
+  const handleDecryptPending = async () => {
+    if (!pendingEncryptedRaw) return;
+    setBackupBusy(true);
+    try {
+      const res = await decryptBackupJson(pendingEncryptedRaw, decryptPassword);
+      if (!res.ok) {
+        setBackupNotice({ kind: 'error', message: res.error });
+        return;
+      }
+      const parsed = parseAndValidateBackupJson(res.plainJson);
+      if (!parsed.ok) {
+        setBackupNotice({ kind: 'error', message: parsed.error });
+        return;
+      }
+      setPendingEncryptedRaw(null);
+      setDecryptPassword('');
+      setPendingImport(parsed.data);
+      setBackupNotice({
+        kind: 'ok',
+        message: 'Odszyfrowano kopię AES-256 i sprawdzono poprawność danych. Potwierdź odtworzenie poniżej.',
+      });
+    } finally {
+      setBackupBusy(false);
     }
   };
 
@@ -236,7 +423,7 @@ export function SettingsPage({
       await onImportBackup(pendingImport);
       setBackupNotice({
         kind: 'ok',
-        message: `Odtworzono kopię zapasową: ${pendingImport.entries.length} przychodów i ${pendingImport.fixedAssets.length} składników ST/WNiP.`,
+        message: `Odtworzono kopię zapasową: ${pendingImport.entries.length} przychodów, ${pendingImport.fixedAssets.length} ST/WNiP oraz ${pendingImport.upoVault.length} UPO.`,
       });
       setPendingImport(null);
     } catch {
@@ -244,6 +431,88 @@ export function SettingsPage({
         kind: 'error',
         message: 'Wystąpił błąd podczas zapisywania odtworzonej kopii w lokalnej bazie.',
       });
+    }
+  };
+
+  const handleConnectGoogleDrive = async () => {
+    setBackupNotice(null);
+    setDriveBusy(true);
+    try {
+      const token = await requestGoogleDriveAccessToken(driveClientId);
+      setDriveToken(token);
+      if (driveClientId.trim() !== (settings.googleDriveClientId ?? '')) {
+        await onSave({
+          ...settings,
+          googleDriveClientId: driveClientId.trim() || undefined,
+        });
+      }
+      const files = await listGoogleDriveBackups(token);
+      setDriveFiles(files);
+      setBackupNotice({
+        kind: 'ok',
+        message: `Połączono z Dyskiem Google (zakres drive.file). Znaleziono kopii aplikacji: ${files.length}.`,
+      });
+    } catch (err) {
+      setBackupNotice({
+        kind: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się połączyć z Dyskiem Google.',
+      });
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const handleUploadToGoogleDrive = async () => {
+    if (!driveToken) return;
+    setBackupNotice(null);
+    setDriveBusy(true);
+    try {
+      const prepared = await prepareBackupContent();
+      if (!prepared) return;
+      const uploaded = await uploadBackupToGoogleDrive(
+        driveToken,
+        prepared.fileName,
+        prepared.content,
+      );
+      const files = await listGoogleDriveBackups(driveToken);
+      setDriveFiles(files);
+      setBackupNotice({
+        kind: 'ok',
+        message: `Wysłano ${prepared.encrypted ? 'zaszyfrowaną (AES-256) ' : ''}kopię „${uploaded.name}” na Dysk Google.`,
+      });
+    } catch (err) {
+      setBackupNotice({
+        kind: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się wysłać kopii na Dysk Google.',
+      });
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const handleRestoreFromGoogleDrive = async (file: GoogleDriveBackupItem) => {
+    if (!driveToken) return;
+    setBackupNotice(null);
+    setDriveBusy(true);
+    try {
+      const rawText = await downloadGoogleDriveFile(driveToken, file.id);
+      processLoadedBackupText(rawText);
+    } catch (err) {
+      setBackupNotice({
+        kind: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się pobrać kopii z Dysku Google.',
+      });
+    } finally {
+      setDriveBusy(false);
     }
   };
 
@@ -684,17 +953,67 @@ export function SettingsPage({
         </div>
       </form>
 
-      {/* Kopia zapasowa JSON — poza formularzem ustawień */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              Kopia zapasowa (plik JSON) i dane lokalne
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Jednym kliknięciem zapiszesz całą ewidencję przychodów, wykaz ST/WNiP, ustawienia i dziennik zmian do pliku na dysku. W kolejnym etapie dodamy szyfrowanie hasłem AES-256 i opcjonalne połączenie z Dyskiem Google.
-            </p>
-          </div>
+      {/* Kopia zapasowa JSON, szyfrowanie AES-256, folder lokalny i Dysk Google */}
+      <section className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900">
+            Kopia zapasowa (JSON / AES-256 / Folder / Dysk Google)
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Obejmuje ewidencję przychodów, wykaz ST/WNiP, ustawienia, Dziennik zmian oraz Sejf UPO. Kopię możesz zapisać do pliku, wybranego folderu (np. zsynchronizowanego z Dyskiem Google lub OneDrive) albo wysłać bezpośrednio na Dysk Google.
+          </p>
+        </div>
+
+        {/* Przełącznik szyfrowania AES-256 */}
+        <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+          <label className="flex cursor-pointer items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Lock className="h-4 w-4 shrink-0 text-[#0F2942]" />
+              <div>
+                <div className="text-sm font-semibold text-slate-900">
+                  Szyfruj kopię hasłem (AES-256-GCM)
+                </div>
+                <div className="text-xs text-slate-500">
+                  Zalecane przed zapisem kopii w chmurze — nikt bez hasła nie odczyta Twoich danych podatkowych.
+                </div>
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={encryptEnabled}
+              onChange={(e) => setEncryptEnabled(e.target.checked)}
+              className="h-5 w-5 shrink-0 rounded border-slate-300 accent-teal-700"
+            />
+          </label>
+
+          {encryptEnabled && (
+            <div className="grid grid-cols-1 gap-3 border-t border-slate-200/80 pt-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Hasło szyfrowania (min. {MIN_BACKUP_PASSWORD_LENGTH} znaków)
+                </label>
+                <input
+                  type="password"
+                  value={encryptPassword}
+                  onChange={(e) => setEncryptPassword(e.target.value)}
+                  placeholder="Wpisz silne hasło"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-teal-600"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Powtórz hasło
+                </label>
+                <input
+                  type="password"
+                  value={encryptPasswordConfirm}
+                  onChange={(e) => setEncryptPasswordConfirm(e.target.value)}
+                  placeholder="Powtórz hasło"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-teal-600"
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         <input
@@ -705,23 +1024,169 @@ export function SettingsPage({
           className="hidden"
         />
 
-        <div className="mt-4 flex flex-wrap gap-2.5">
+        {/* Główne przyciski pliku i folderu */}
+        <div className="flex flex-wrap gap-2.5">
           <button
             type="button"
+            disabled={backupBusy}
             onClick={() => void handleExportClick()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#163B5E] sm:text-sm"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#163B5E] disabled:opacity-60 sm:text-sm"
           >
             <Download className="h-4 w-4 text-teal-300" />
-            Eksportuj kopię zapasową (JSON)
+            {encryptEnabled ? 'Eksportuj zaszyfrowaną (.enc.json)' : 'Eksportuj do pliku (JSON)'}
           </button>
+
+          {dirPickerSupported && (
+            <>
+              <button
+                type="button"
+                onClick={() => void handlePickFolder()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 shadow-xs hover:bg-slate-50 sm:text-sm"
+              >
+                <FolderOpen className="h-4 w-4 text-teal-700" />
+                {selectedDir ? `Folder: ${selectedDir.name}` : 'Wybierz folder'}
+              </button>
+              {selectedDir && (
+                <button
+                  type="button"
+                  disabled={backupBusy}
+                  onClick={() => void handleSaveToFolder()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-teal-300 bg-teal-50 px-3.5 py-2 text-xs font-semibold text-teal-900 hover:bg-teal-100 disabled:opacity-60 sm:text-sm"
+                >
+                  <Save className="h-4 w-4" />
+                  Zapisz w folderze
+                </button>
+              )}
+            </>
+          )}
+
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-800 shadow-xs hover:bg-slate-50 sm:text-sm"
           >
             <Upload className="h-4 w-4 text-teal-700" />
-            Importuj kopię zapasową (JSON)
+            Importuj z pliku
           </button>
+        </div>
+
+        {/* Opcjonalny panel Dysku Google (drive.file) */}
+        <div className="rounded-xl border border-slate-200">
+          <button
+            type="button"
+            onClick={() => setShowGooglePanel((v) => !v)}
+            className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-semibold text-slate-800 hover:bg-slate-50 sm:text-sm"
+          >
+            <span className="flex items-center gap-2">
+              <Cloud className="h-4 w-4 text-sky-600" />
+              Opcjonalne połączenie z Dyskiem Google (zakres <code>drive.file</code>)
+            </span>
+            {showGooglePanel ? (
+              <ChevronUp className="h-4 w-4 text-slate-500" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-slate-500" />
+            )}
+          </button>
+
+          {showGooglePanel && (
+            <div className="space-y-3 border-t border-slate-100 p-4 text-xs">
+              <p className="text-slate-600">
+                Aplikacja używa wyłącznie minimalnego uprawnienia <strong><code>drive.file</code></strong> — widzi tylko własne kopie <code>MojaEWP_JPK_kopia_*</code> i nie ma dostępu do żadnych innych plików na Twoim Dysku.
+              </p>
+              <ol className="list-decimal space-y-1 pl-5 text-[11px] text-slate-500">
+                <li>W Google Cloud Console utwórz projekt i włącz <em>Google Drive API</em>.</li>
+                <li>Utwórz identyfikator klienta OAuth 2.0 (aplikacja internetowa) i dodaj adres tej aplikacji jako autoryzowane źródło JS.</li>
+                <li>Wklej poniżej swój Client ID i kliknij „Połącz z Dyskiem Google”.</li>
+              </ol>
+
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="text"
+                  value={driveClientId}
+                  onChange={(e) => setDriveClientId(e.target.value)}
+                  placeholder="xxxx.apps.googleusercontent.com"
+                  className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-sky-600"
+                />
+                {!driveToken ? (
+                  <button
+                    type="button"
+                    disabled={driveBusy}
+                    onClick={() => void handleConnectGoogleDrive()}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-700 px-4 py-2 font-semibold text-white hover:bg-sky-800 disabled:opacity-60"
+                  >
+                    <Cloud className="h-4 w-4" />
+                    {driveBusy ? 'Łączenie…' : 'Połącz z Dyskiem Google'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDriveToken(null);
+                      setDriveFiles(null);
+                    }}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Rozłącz
+                  </button>
+                )}
+              </div>
+
+              {driveToken && (
+                <div className="space-y-2.5 rounded-lg border border-sky-200 bg-sky-50/50 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-sky-950">
+                      Połączono z Dyskiem Google ✓
+                    </span>
+                    <button
+                      type="button"
+                      disabled={driveBusy}
+                      onClick={() => void handleUploadToGoogleDrive()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F2942] px-3 py-1.5 font-semibold text-white hover:bg-[#163B5E] disabled:opacity-60"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      Wyślij kopię na Dysk Google
+                    </button>
+                  </div>
+
+                  {driveFiles && driveFiles.length > 0 ? (
+                    <div className="divide-y divide-sky-100 rounded-lg border border-sky-100 bg-white">
+                      {driveFiles.map((file) => (
+                        <div
+                          key={file.id}
+                          className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                        >
+                          <div>
+                            <div className="font-medium text-slate-900">{file.name}</div>
+                            {file.modifiedTime && (
+                              <div className="text-[10px] text-slate-500 tabular-nums">
+                                {formatPolishTimestamp(file.modifiedTime)}
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={driveBusy}
+                            onClick={() => void handleRestoreFromGoogleDrive(file)}
+                            className="rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-900 hover:bg-sky-100"
+                          >
+                            Wczytaj kopię
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-sky-900">
+                      Brak wcześniejszych kopii MojaEWP-JPK na Dysku Google.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Przyciski danych testowych */}
+        <div className="flex flex-wrap gap-2.5 border-t border-slate-100 pt-3">
           <button
             type="button"
             onClick={() => void onResetDemo()}
@@ -740,9 +1205,46 @@ export function SettingsPage({
           </button>
         </div>
 
+        {/* Karta hasła do odszyfrowania importu AES-256 */}
+        {pendingEncryptedRaw && (
+          <div className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-xs text-indigo-950">
+            <div className="flex items-center gap-2 font-semibold">
+              <Lock className="h-4 w-4 text-indigo-700" />
+              Odszyfruj kopię zapasową (AES-256-GCM)
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                type="password"
+                value={decryptPassword}
+                onChange={(e) => setDecryptPassword(e.target.value)}
+                placeholder="Wpisz hasło użyte przy zapisie kopii"
+                className="flex-1 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-600"
+              />
+              <button
+                type="button"
+                disabled={backupBusy || !decryptPassword}
+                onClick={() => void handleDecryptPending()}
+                className="rounded-xl bg-[#0F2942] px-4 py-2 font-semibold text-white hover:bg-[#163B5E] disabled:opacity-60"
+              >
+                Odszyfruj
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingEncryptedRaw(null);
+                  setDecryptPassword('');
+                }}
+                className="rounded-xl border border-indigo-200 bg-white px-4 py-2 font-semibold text-indigo-900 hover:bg-indigo-100/60"
+              >
+                Anuluj
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Podgląd przed odtworzeniem kopii */}
         {pendingImport && (
-          <div className="mt-4 space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
+          <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
             <div className="flex items-start gap-2">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
               <div>
@@ -752,7 +1254,8 @@ export function SettingsPage({
                 <p className="mt-1">
                   Kopia z dnia <strong>{formatPolishTimestamp(pendingImport.exportedAt)}</strong> zawiera:{' '}
                   <strong>{pendingImport.entries.length}</strong> wpisów przychodów,{' '}
-                  <strong>{pendingImport.fixedAssets.length}</strong> składników ST/WNiP oraz{' '}
+                  <strong>{pendingImport.fixedAssets.length}</strong> składników ST/WNiP,{' '}
+                  <strong>{pendingImport.upoVault.length}</strong> dokumentów UPO oraz{' '}
                   <strong>{pendingImport.auditLogs.length}</strong> zdarzeń w dzienniku zmian. Odtworzenie zastąpi obecny stan bazy.
                 </p>
               </div>
@@ -778,7 +1281,7 @@ export function SettingsPage({
 
         {backupNotice && (
           <div
-            className={`mt-4 flex items-start gap-2 rounded-xl border p-3 text-xs font-medium ${
+            className={`flex items-start gap-2 rounded-xl border p-3 text-xs font-medium ${
               backupNotice.kind === 'ok'
                 ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
                 : 'border-rose-200 bg-rose-50 text-rose-700'

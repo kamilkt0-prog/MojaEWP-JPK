@@ -5,9 +5,11 @@ import { OnboardingModal } from './components/OnboardingModal';
 import {
   addFixedAsset,
   addRevenueEntry,
+  addUpoRecord,
   clearAllEntries,
   db,
   deleteFixedAsset,
+  deleteUpoRecord,
   ensureInitialData,
   exportFullBackup,
   importFullBackup,
@@ -57,6 +59,8 @@ export function App() {
   const fixedAssets = useLiveQuery(() => db.fixedAssets.toArray(), []) ?? [];
   const auditLogs =
     useLiveQuery(() => db.auditLogs.orderBy('timestamp').reverse().toArray(), []) ?? [];
+  const upoRecords =
+    useLiveQuery(() => db.upoVault.orderBy('uploadedAt').reverse().toArray(), []) ?? [];
 
   const ewpIssues = useMemo(() => {
     const list = [...validateSettingsForJpk(settings)];
@@ -122,7 +126,6 @@ export function App() {
           <DashboardPage
             settings={settings}
             entries={entries}
-            fixedAssets={fixedAssets}
             issues={ewpIssues}
             onNavigate={handleNavigate}
           />
@@ -180,6 +183,21 @@ export function App() {
             fixedAssets={fixedAssets}
             ewpIssues={ewpIssues}
             stIssues={stIssues}
+            upoRecords={upoRecords}
+            onSaveUpo={async (record) => {
+              await addUpoRecord(record);
+            }}
+            onDeleteUpo={deleteUpoRecord}
+            onFixRevenueEntry={(entryId) => {
+              const target = entries.find((e) => e.id === entryId);
+              if (target) {
+                handleEditEntry(target);
+              } else {
+                setActiveRoute('ledger');
+              }
+            }}
+            onFixFixedAsset={() => setActiveRoute('fixed-assets')}
+            onFixSettings={() => setActiveRoute('settings')}
           />
         )}
         {activeRoute === 'settings' && (

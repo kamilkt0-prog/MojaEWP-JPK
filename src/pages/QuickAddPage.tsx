@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -14,6 +14,7 @@ import {
   RefreshCw,
   RotateCcw,
   Trash2,
+  UploadCloud,
 } from 'lucide-react';
 import {
   COUNTRY_CODES,
@@ -22,6 +23,7 @@ import {
   RYCZALT_RATES,
 } from '../domain/dictionaries';
 import { describeRevenueEntryChanges } from '../domain/entryDiff';
+import { parseKsefInvoiceXml } from '../domain/ksefInvoiceParser';
 import {
   formatGroszePln,
   formatGroszeXml,
@@ -160,6 +162,82 @@ export function QuickAddPage({
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // Import faktury XML z KSeF (FA(2) / FA(3)) — przeciągnij i upuść
+  const ksefFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [ksefDragOver, setKsefDragOver] = useState(false);
+  const [ksefImportNotice, setKsefImportNotice] = useState<{
+    kind: 'ok' | 'error';
+    message: string;
+    warnings?: string[];
+  } | null>(null);
+  const [forceShowCurrency, setForceShowCurrency] = useState(false);
+
+  const handleImportKsefFile = async (file: File | undefined) => {
+    if (!file) return;
+    setKsefImportNotice(null);
+    setFormError(null);
+
+    try {
+      const text = await file.text();
+      const parsed = parseKsefInvoiceXml(text, file.name);
+      if (!parsed.ok) {
+        setKsefImportNotice({ kind: 'error', message: parsed.error });
+        return;
+      }
+
+      const d = parsed.data;
+      setDocType(d.documentType);
+      setDocumentNumber(d.documentNumber);
+      setRevenueDate(d.revenueDate);
+      setEntryDate(todayIso());
+      if (d.ksefNumber) setKsefNumber(d.ksefNumber);
+      if (d.contractorCountryCode) setContractorCountryCode(d.contractorCountryCode);
+      setContractorTaxId(d.contractorTaxId ?? '');
+      setContractorName(d.contractorName ?? '');
+
+      if (d.currencyCode !== 'PLN') {
+        setForceShowCurrency(true);
+        setCurrencyCode(d.currencyCode);
+        setForeignAmount(formatGroszeXml(d.netAmountGrosze).replace('.', ','));
+        setNbpRateText('');
+        setNbpTableNumber('');
+        setNbpRateDate('');
+      } else {
+        setLines((prev) => {
+          const first = prev[0] ?? {
+            id: crypto.randomUUID(),
+            rate: defaultRate,
+            amountText: '',
+            description: '',
+          };
+          return [
+            {
+              ...first,
+              amountText: formatGroszeXml(d.netAmountGrosze).replace('.', ','),
+              description: d.descriptionHint ?? first.description,
+            },
+          ];
+        });
+      }
+
+      const amountSummary =
+        d.currencyCode === 'PLN'
+          ? formatGroszePln(d.netAmountGrosze)
+          : `${formatGroszePln(d.netAmountGrosze, false)} ${d.currencyCode}`;
+
+      setKsefImportNotice({
+        kind: 'ok',
+        message: `Wczytano fakturę KSeF ${d.documentNumber} (${amountSummary}) — wybierz tylko stawkę ryczałtu i zapisz.`,
+        warnings: d.warnings,
+      });
+    } catch {
+      setKsefImportNotice({
+        kind: 'error',
+        message: 'Nie udało się odczytać wybranego pliku XML.',
+      });
+    }
+  };
+
   const resetFormToEntry = useCallback(
     (entry: RevenueEntry | null | undefined) => {
       if (entry) {
@@ -254,7 +332,9 @@ export function QuickAddPage({
       : baseTypes;
 
   const showCurrencySection =
-    settings.modules.foreignCurrencies || Boolean(editingEntry?.currency);
+    settings.modules.foreignCurrencies ||
+    Boolean(editingEntry?.currency) ||
+    forceShowCurrency;
   const showPaymentDateSection =
     settings.modules.kasowyPit || Boolean(editingEntry?.paymentReceivedDate);
 
@@ -641,6 +721,93 @@ export function QuickAddPage({
           </div>
         )}
       </div>
+
+      {/* Strefa importu faktury XML z KSeF (FA(2)/FA(3)) — w trybie nowego wpisu */}
+      {!editingEntry && (
+        <div className="space-y-2">
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => ksefFileInputRef.current?.click()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                ksefFileInputRef.current?.click();
+              }
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setKsefDragOver(true);
+            }}
+            onDragLeave={() => setKsefDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setKsefDragOver(false);
+              void handleImportKsefFile(e.dataTransfer.files[0]);
+            }}
+            className={`cursor-pointer rounded-2xl border-2 border-dashed p-4 transition ${
+              ksefDragOver
+                ? 'border-teal-600 bg-teal-50/80'
+                : 'border-slate-300 bg-white/90 hover:border-teal-500 hover:bg-teal-50/30'
+            }`}
+          >
+            <input
+              ref={ksefFileInputRef}
+              type="file"
+              accept=".xml,text/xml,application/xml"
+              className="hidden"
+              onChange={(e) => {
+                void handleImportKsefFile(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
+            <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
+                  <UploadCloud className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="text-sm font-semibold text-slate-900">
+                    Importuj fakturę XML z KSeF (FA(3) / FA(2))
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    Przeciągnij i upuść plik .xml lub kliknij — program sam wypełni numer, datę, NIP, KSeF i kwotę.
+                  </div>
+                </div>
+              </div>
+              <span className="shrink-0 rounded-xl border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800">
+                Wybierz plik XML
+              </span>
+            </div>
+          </div>
+
+          {ksefImportNotice && (
+            <div
+              className={`rounded-xl border p-3 text-xs ${
+                ksefImportNotice.kind === 'ok'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
+                  : 'border-rose-200 bg-rose-50 text-rose-800'
+              }`}
+            >
+              <div className="flex items-start gap-2 font-semibold">
+                {ksefImportNotice.kind === 'ok' ? (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                ) : (
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                )}
+                <span>{ksefImportNotice.message}</span>
+              </div>
+              {ksefImportNotice.warnings && ksefImportNotice.warnings.length > 0 && (
+                <ul className="mt-2 list-disc space-y-1 pl-6 text-[11px] text-amber-900">
+                  {ksefImportNotice.warnings.map((w, idx) => (
+                    <li key={idx}>{w}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       <form
         onSubmit={(e) => void handleSubmit(e)}
