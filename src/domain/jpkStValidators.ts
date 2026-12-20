@@ -3,7 +3,12 @@ import {
   ASSET_DISPOSAL_REASON_LABELS,
 } from './dictionaries';
 import type { FixedAssetEntry, ValidationIssue } from './types';
-import { isValidDateString, isValidKsefNumber } from './validators';
+import {
+  isValidDateString,
+  isValidKsefNumber,
+  MAX_NATURAL_JPK,
+  normalizeXmlToken,
+} from './validators';
 
 /**
  * Waliduje pojedynczy składnik majątku z Wykazu ST i WNiP (JPK_ST(1) v1-2, węzeł EWP).
@@ -15,15 +20,15 @@ export function validateFixedAsset(
   allAssets: readonly FixedAssetEntry[] = [],
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
-  const label = asset.name.trim() || `Lp. ${asset.lp}`;
+  const label = normalizeXmlToken(asset.name) || `Lp. ${asset.lp}`;
 
-  // F_1: Lp. > 0
-  if (!Number.isSafeInteger(asset.lp) || asset.lp <= 0) {
+  // F_1: Lp. > 0 (limit 14 cyfr dla TNaturalnyJPK)
+  if (!Number.isSafeInteger(asset.lp) || asset.lp <= 0 || asset.lp > MAX_NATURAL_JPK) {
     issues.push({
       severity: 'error',
       entryId: asset.id,
       field: 'lp',
-      message: `Składnik „${label}”: liczba porządkowa (F_1) musi być liczbą naturalną większą od 0.`,
+      message: `Składnik „${label}”: liczba porządkowa (F_1) musi być liczbą naturalną z zakresu 1–${MAX_NATURAL_JPK}.`,
     });
   } else if (allAssets.length > 0) {
     const dup = allAssets.find((other) => other.id !== asset.id && other.lp === asset.lp);
@@ -78,7 +83,10 @@ export function validateFixedAsset(
   }
 
   // F_5: Opcjonalny numer dokumentu przyjęcia
-  if (asset.acceptanceDocumentNumber && asset.acceptanceDocumentNumber.trim().length > 256) {
+  if (
+    asset.acceptanceDocumentNumber &&
+    normalizeXmlToken(asset.acceptanceDocumentNumber).length > 256
+  ) {
     issues.push({
       severity: 'error',
       entryId: asset.id,
@@ -98,7 +106,7 @@ export function validateFixedAsset(
   }
 
   // F_7: Nazwa ST lub WNiP
-  const nameTrimmed = asset.name.trim();
+  const nameTrimmed = normalizeXmlToken(asset.name);
   if (!nameTrimmed || nameTrimmed.length > 256) {
     issues.push({
       severity: 'error',
@@ -109,7 +117,7 @@ export function validateFixedAsset(
   }
 
   // F_8: Symbol KŚT (opcjonalny)
-  if (asset.kstSymbol && asset.kstSymbol.trim().length > 256) {
+  if (asset.kstSymbol && normalizeXmlToken(asset.kstSymbol).length > 256) {
     issues.push({
       severity: 'error',
       entryId: asset.id,
@@ -165,7 +173,12 @@ export function validateFixedAsset(
 
   // Niepodzielna grupa wykreślenia (F_12 + F_13 + F_14 + opcjonalne KSeF/F_15)
   if (asset.disposal) {
-    const { date, reason, documentNumber, ksefNumbers } = asset.disposal;
+    const date = asset.disposal.date ?? '';
+    const reason = asset.disposal.reason;
+    const documentNumber = asset.disposal.documentNumber ?? '';
+    const ksefNumbers = Array.isArray(asset.disposal.ksefNumbers)
+      ? asset.disposal.ksefNumbers
+      : [];
     if (!isValidDateString(date)) {
       issues.push({
         severity: 'error',
@@ -191,7 +204,7 @@ export function validateFixedAsset(
       });
     }
 
-    const docTrim = documentNumber.trim();
+    const docTrim = normalizeXmlToken(documentNumber);
     if (!docTrim || docTrim.length > 256) {
       issues.push({
         severity: 'error',
@@ -202,7 +215,7 @@ export function validateFixedAsset(
     }
 
     for (const rawKsef of ksefNumbers) {
-      const ksef = rawKsef.trim();
+      const ksef = typeof rawKsef === 'string' ? rawKsef.trim() : '';
       if (!ksef) continue;
       if (!isValidKsefNumber(ksef)) {
         issues.push({

@@ -18,6 +18,28 @@ export const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 /** Wzorzec etd:TNrNIP (10 cyfr bez kresek) */
 export const NIP_FORMAT_REGEX = /^[1-9]((\d[1-9])|([1-9]\d))\d{7}$/;
 
+/** Maksymalna wartość dla typu etd:TNaturalny / tns:TNaturalnyJPK (14 cyfr). */
+export const MAX_NATURAL_JPK = 99_999_999_999_999;
+
+/** Dozwolone wartości pola CelZlozenia wg schematów JPK_EWP(4) i JPK_ST(1). */
+export const VALID_CEL_ZLOZENIA = new Set(['0', '1', '2']);
+
+export function isValidCelZlozenia(value: string): boolean {
+  return VALID_CEL_ZLOZENIA.has(value);
+}
+
+export function isValidTaxOfficeCode(code: string): boolean {
+  return VALID_TAX_OFFICE_CODES.has(code.trim());
+}
+
+/**
+ * Normalizuje tekst zgodnie z regułami typu xsd:token:
+ * usuwa białe znaki z początku/końca oraz zamienia ciągi spacji, tabulatorów i nowych linii na pojedynczą spację.
+ */
+export function normalizeXmlToken(value: string): string {
+  return value.trim().replace(/\s+/g, ' ');
+}
+
 export function normalizeTaxId(raw: string): string {
   return raw.replace(/[\s-]/g, '').toUpperCase();
 }
@@ -93,12 +115,12 @@ export function validateEntry(
     return issues;
   }
 
-  if (!Number.isSafeInteger(entry.lp) || entry.lp <= 0) {
+  if (!Number.isSafeInteger(entry.lp) || entry.lp <= 0 || entry.lp > MAX_NATURAL_JPK) {
     issues.push({
       severity: 'error',
       entryId: entry.id,
       field: 'lp',
-      message: `Wpis „${entry.documentNumber || 'bez numeru'}” ma nieprawidłową liczbę porządkową (K_1 musi być > 0).`,
+      message: `Wpis „${entry.documentNumber || 'bez numeru'}” ma nieprawidłową liczbę porządkową (K_1 musi być liczbą całkowitą z zakresu 1–${MAX_NATURAL_JPK}).`,
     });
   }
 
@@ -120,7 +142,7 @@ export function validateEntry(
     });
   }
 
-  const docNo = entry.documentNumber.trim();
+  const docNo = normalizeXmlToken(entry.documentNumber);
   if (!docNo || docNo.length > 256) {
     issues.push({
       severity: 'error',
@@ -136,7 +158,7 @@ export function validateEntry(
       (other) =>
         other.id !== entry.id &&
         other.status === 'ACTIVE' &&
-        other.documentNumber.trim().toLowerCase() === docNo.toLowerCase(),
+        normalizeXmlToken(other.documentNumber).toLowerCase() === docNo.toLowerCase(),
     );
     if (duplicate) {
       issues.push({
@@ -218,7 +240,7 @@ export function validateEntry(
     }
   }
 
-  if (entry.notes && entry.notes.trim().length > 256) {
+  if (entry.notes && normalizeXmlToken(entry.notes).length > 256) {
     issues.push({
       severity: 'error',
       entryId: entry.id,
@@ -280,7 +302,7 @@ export function validateSettingsForJpk(settings: AppSettings): ValidationIssue[]
     });
   }
 
-  if (!VALID_TAX_OFFICE_CODES.has(settings.taxOfficeCode)) {
+  if (!isValidTaxOfficeCode(settings.taxOfficeCode)) {
     issues.push({
       severity: 'error',
       field: 'taxOfficeCode',
@@ -289,8 +311,8 @@ export function validateSettingsForJpk(settings: AppSettings): ValidationIssue[]
   }
 
   if (settings.entityType === 'OSOBA_FIZYCZNA') {
-    const first = settings.firstName.trim();
-    const last = settings.lastName.trim();
+    const first = normalizeXmlToken(settings.firstName);
+    const last = normalizeXmlToken(settings.lastName);
     if (!first || first.length > 30) {
       issues.push({
         severity: 'error',
@@ -313,7 +335,7 @@ export function validateSettingsForJpk(settings: AppSettings): ValidationIssue[]
       });
     }
   } else {
-    const full = settings.fullName.trim();
+    const full = normalizeXmlToken(settings.fullName);
     if (!full || full.length > 240) {
       issues.push({
         severity: 'error',
@@ -323,7 +345,7 @@ export function validateSettingsForJpk(settings: AppSettings): ValidationIssue[]
     }
   }
 
-  const email = settings.email.trim();
+  const email = normalizeXmlToken(settings.email);
   if (email && (email.length < 3 || email.length > 255 || !EMAIL_REGEX.test(email))) {
     issues.push({
       severity: 'error',
@@ -332,7 +354,7 @@ export function validateSettingsForJpk(settings: AppSettings): ValidationIssue[]
     });
   }
 
-  const phone = settings.phone.trim();
+  const phone = normalizeXmlToken(settings.phone);
   if (phone && phone.length > 16) {
     issues.push({
       severity: 'error',

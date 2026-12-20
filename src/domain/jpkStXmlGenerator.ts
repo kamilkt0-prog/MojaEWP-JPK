@@ -9,8 +9,10 @@ import type {
   ValidationIssue,
 } from './types';
 import {
+  isValidCelZlozenia,
   isValidDateString,
   normalizeTaxId,
+  normalizeXmlToken,
   validateSettingsForJpk,
 } from './validators';
 
@@ -50,6 +52,22 @@ export function generateJpkStXml(params: GenerateJpkStParams): JpkStGenerationRe
   const generatedAt = params.generatedAt ?? new Date();
   const errors: ValidationIssue[] = [];
 
+  if (!isValidCelZlozenia(celZlozenia)) {
+    errors.push({
+      severity: 'error',
+      field: 'celZlozenia',
+      message: 'Cel złożenia (CelZlozenia) musi mieć wartość 0 (na żądanie), 1 (pierwsze złożenie) lub 2 (korekta).',
+    });
+  }
+
+  if (Number.isNaN(generatedAt.getTime())) {
+    errors.push({
+      severity: 'error',
+      field: 'generatedAt',
+      message: 'Data i czas wytworzenia pliku JPK (DataWytworzeniaJPK) są nieprawidłowe.',
+    });
+  }
+
   if (!isValidDateString(dateFrom) || !isValidDateString(dateTo)) {
     errors.push({
       severity: 'error',
@@ -83,8 +101,8 @@ export function generateJpkStXml(params: GenerateJpkStParams): JpkStGenerationRe
   }
 
   const nipClean = normalizeTaxId(settings.nip);
-  const emailClean = settings.email.trim();
-  const phoneClean = settings.phone.trim();
+  const emailClean = normalizeXmlToken(settings.email);
+  const phoneClean = normalizeXmlToken(settings.phone);
 
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -96,7 +114,7 @@ export function generateJpkStXml(params: GenerateJpkStParams): JpkStGenerationRe
     `    <DataWytworzeniaJPK>${formatIsoTimestampUtc(generatedAt)}</DataWytworzeniaJPK>`,
     `    <DataOd>${escapeXml(dateFrom)}</DataOd>`,
     `    <DataDo>${escapeXml(dateTo)}</DataDo>`,
-    `    <KodUrzedu>${escapeXml(settings.taxOfficeCode)}</KodUrzedu>`,
+    `    <KodUrzedu>${escapeXml(settings.taxOfficeCode.trim())}</KodUrzedu>`,
     '  </Naglowek>',
     '  <Podmiot1 rola="Podatnik">',
   ];
@@ -105,10 +123,10 @@ export function generateJpkStXml(params: GenerateJpkStParams): JpkStGenerationRe
     lines.push('    <OsobaFizyczna>');
     lines.push(`      <etd:NIP>${escapeXml(nipClean)}</etd:NIP>`);
     lines.push(
-      `      <etd:ImiePierwsze>${escapeXml(settings.firstName.trim())}</etd:ImiePierwsze>`,
+      `      <etd:ImiePierwsze>${escapeXml(normalizeXmlToken(settings.firstName))}</etd:ImiePierwsze>`,
     );
     lines.push(
-      `      <etd:Nazwisko>${escapeXml(settings.lastName.trim())}</etd:Nazwisko>`,
+      `      <etd:Nazwisko>${escapeXml(normalizeXmlToken(settings.lastName))}</etd:Nazwisko>`,
     );
     lines.push(
       `      <etd:DataUrodzenia>${escapeXml(settings.birthDate.trim())}</etd:DataUrodzenia>`,
@@ -124,7 +142,7 @@ export function generateJpkStXml(params: GenerateJpkStParams): JpkStGenerationRe
     lines.push('    <OsobaNiefizyczna>');
     lines.push(`      <NIP>${escapeXml(nipClean)}</NIP>`);
     lines.push(
-      `      <PelnaNazwa>${escapeXml(settings.fullName.trim())}</PelnaNazwa>`,
+      `      <PelnaNazwa>${escapeXml(normalizeXmlToken(settings.fullName))}</PelnaNazwa>`,
     );
     if (emailClean) {
       lines.push(`      <Email>${escapeXml(emailClean)}</Email>`);
@@ -153,15 +171,19 @@ export function generateJpkStXml(params: GenerateJpkStParams): JpkStGenerationRe
         lines.push(`      <F_3>${escapeXml(asset.acquisitionDate)}</F_3>`);
       }
       lines.push(`      <F_4>${escapeXml(asset.acceptanceDate)}</F_4>`);
-      if (asset.acceptanceDocumentNumber?.trim()) {
-        lines.push(
-          `      <F_5>${escapeXml(asset.acceptanceDocumentNumber.trim())}</F_5>`,
-        );
+      if (asset.acceptanceDocumentNumber) {
+        const f5 = normalizeXmlToken(asset.acceptanceDocumentNumber);
+        if (f5) {
+          lines.push(`      <F_5>${escapeXml(f5)}</F_5>`);
+        }
       }
       lines.push(`      <F_6>${asset.acquisitionType}</F_6>`);
-      lines.push(`      <F_7>${escapeXml(asset.name.trim())}</F_7>`);
-      if (asset.kstSymbol?.trim()) {
-        lines.push(`      <F_8>${escapeXml(asset.kstSymbol.trim())}</F_8>`);
+      lines.push(`      <F_7>${escapeXml(normalizeXmlToken(asset.name))}</F_7>`);
+      if (asset.kstSymbol) {
+        const f8 = normalizeXmlToken(asset.kstSymbol);
+        if (f8) {
+          lines.push(`      <F_8>${escapeXml(f8)}</F_8>`);
+        }
       }
       lines.push(`      <F_9>${formatBpsXml(asset.depreciationRateBps)}</F_9>`);
       lines.push(`      <F_10>${formatGroszeXml(asset.initialValueGrosze)}</F_10>`);
@@ -174,7 +196,7 @@ export function generateJpkStXml(params: GenerateJpkStParams): JpkStGenerationRe
         lines.push(`      <F_12>${escapeXml(asset.disposal.date)}</F_12>`);
         lines.push(`      <F_13>${asset.disposal.reason}</F_13>`);
         lines.push(
-          `      <F_14>${escapeXml(asset.disposal.documentNumber.trim())}</F_14>`,
+          `      <F_14>${escapeXml(normalizeXmlToken(asset.disposal.documentNumber))}</F_14>`,
         );
         const nonEmptyKsef = asset.disposal.ksefNumbers
           .map((n) => n.trim())

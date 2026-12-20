@@ -9,9 +9,11 @@ import type {
   ValidationIssue,
 } from './types';
 import {
+  isValidCelZlozenia,
   isValidDateString,
   mustOmitContractorAndKsef,
   normalizeTaxId,
+  normalizeXmlToken,
   validateEntry,
   validateSettingsForJpk,
 } from './validators';
@@ -90,7 +92,7 @@ export function expandEntriesToXmlRows(
     const k7 = !omitKsefAndContractor && entry.contractorTaxId?.trim()
       ? normalizeTaxId(entry.contractorTaxId)
       : undefined;
-    const k10 = entry.notes?.trim() ? entry.notes.trim() : undefined;
+    const k10 = entry.notes ? normalizeXmlToken(entry.notes) || undefined : undefined;
 
     for (const line of entry.lines) {
       assertGrosze(line.amountGrosze);
@@ -101,7 +103,7 @@ export function expandEntriesToXmlRows(
         k1: entry.lp,
         k2: entry.entryDate,
         k3: entry.revenueDate,
-        k4: entry.documentNumber.trim(),
+        k4: normalizeXmlToken(entry.documentNumber),
         k5,
         k6,
         k7,
@@ -133,6 +135,22 @@ export function generateJpkEwpXml(params: GenerateJpkParams): JpkGenerationResul
   const { settings, entries, dateFrom, dateTo, celZlozenia } = params;
   const generatedAt = params.generatedAt ?? new Date();
   const errors: ValidationIssue[] = [];
+
+  if (!isValidCelZlozenia(celZlozenia)) {
+    errors.push({
+      severity: 'error',
+      field: 'celZlozenia',
+      message: 'Cel złożenia (CelZlozenia) musi mieć wartość 0 (na żądanie), 1 (pierwsze złożenie) lub 2 (korekta).',
+    });
+  }
+
+  if (Number.isNaN(generatedAt.getTime())) {
+    errors.push({
+      severity: 'error',
+      field: 'generatedAt',
+      message: 'Data i czas wytworzenia pliku JPK (DataWytworzeniaJPK) są nieprawidłowe.',
+    });
+  }
 
   if (!isValidDateString(dateFrom) || !isValidDateString(dateTo)) {
     errors.push({
@@ -194,8 +212,8 @@ export function generateJpkEwpXml(params: GenerateJpkParams): JpkGenerationResul
   }
 
   const nipClean = normalizeTaxId(settings.nip);
-  const emailClean = settings.email.trim();
-  const phoneClean = settings.phone.trim();
+  const emailClean = normalizeXmlToken(settings.email);
+  const phoneClean = normalizeXmlToken(settings.phone);
 
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -207,7 +225,7 @@ export function generateJpkEwpXml(params: GenerateJpkParams): JpkGenerationResul
     `    <DataWytworzeniaJPK>${formatIsoTimestampUtc(generatedAt)}</DataWytworzeniaJPK>`,
     `    <DataOd>${escapeXml(dateFrom)}</DataOd>`,
     `    <DataDo>${escapeXml(dateTo)}</DataDo>`,
-    `    <KodUrzedu>${escapeXml(settings.taxOfficeCode)}</KodUrzedu>`,
+    `    <KodUrzedu>${escapeXml(settings.taxOfficeCode.trim())}</KodUrzedu>`,
     '  </Naglowek>',
     '  <Podmiot1 rola="Podatnik">',
   ];
@@ -216,10 +234,10 @@ export function generateJpkEwpXml(params: GenerateJpkParams): JpkGenerationResul
     lines.push('    <OsobaFizyczna>');
     lines.push(`      <etd:NIP>${escapeXml(nipClean)}</etd:NIP>`);
     lines.push(
-      `      <etd:ImiePierwsze>${escapeXml(settings.firstName.trim())}</etd:ImiePierwsze>`,
+      `      <etd:ImiePierwsze>${escapeXml(normalizeXmlToken(settings.firstName))}</etd:ImiePierwsze>`,
     );
     lines.push(
-      `      <etd:Nazwisko>${escapeXml(settings.lastName.trim())}</etd:Nazwisko>`,
+      `      <etd:Nazwisko>${escapeXml(normalizeXmlToken(settings.lastName))}</etd:Nazwisko>`,
     );
     lines.push(
       `      <etd:DataUrodzenia>${escapeXml(settings.birthDate.trim())}</etd:DataUrodzenia>`,
@@ -235,7 +253,7 @@ export function generateJpkEwpXml(params: GenerateJpkParams): JpkGenerationResul
     lines.push('    <OsobaNiefizyczna>');
     lines.push(`      <NIP>${escapeXml(nipClean)}</NIP>`);
     lines.push(
-      `      <PelnaNazwa>${escapeXml(settings.fullName.trim())}</PelnaNazwa>`,
+      `      <PelnaNazwa>${escapeXml(normalizeXmlToken(settings.fullName))}</PelnaNazwa>`,
     );
     if (emailClean) {
       lines.push(`      <Email>${escapeXml(emailClean)}</Email>`);
