@@ -92,8 +92,7 @@ export function DashboardPage({
             <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2.5 py-1 text-xs font-medium text-teal-100 ring-1 ring-white/15">
                 <CalendarClock className="h-3.5 w-3.5" />
-                Termin {deadline.deadlineDate}
-                {deadline.wasShifted ? ' (art. 12 § 5 OP)' : ''} • {deadline.label}
+                Termin {deadline.deadlineDate} • {deadline.label}
               </div>
               {isManualClock && (
                 <button
@@ -256,7 +255,6 @@ export function DashboardPage({
                 <strong className="text-slate-900">
                   {deadline.quarterlyTaxDeadlineDate}
                 </strong>
-                {deadline.quarterlyShiftSummary ? ' (po art. 12 § 5 OP)' : ''}
               </div>
             )}
           </div>
