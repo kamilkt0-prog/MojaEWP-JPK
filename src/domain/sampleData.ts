@@ -1,4 +1,5 @@
 import type {
+  AppClockSettings,
   AppSettings,
   FixedAssetEntry,
   RevenueEntry,
@@ -9,6 +10,10 @@ export const DEFAULT_ZUS_SETTINGS: ZusDeductionSettings = {
   enabled: false,
   socialMonthlyGrosze: 0,
   healthMonthlyGrosze: 0,
+};
+
+export const DEFAULT_CLOCK_SETTINGS: AppClockSettings = {
+  mode: 'AUTO',
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -30,6 +35,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     kasowyPit: false,
   },
   zus: DEFAULT_ZUS_SETTINGS,
+  clock: DEFAULT_CLOCK_SETTINGS,
   onboardingCompleted: true,
   taxYear: 2027,
   isDemoData: true,
@@ -50,6 +56,10 @@ export function normalizeSettings(raw?: Partial<AppSettings>): AppSettings {
     zus: {
       ...DEFAULT_ZUS_SETTINGS,
       ...raw?.zus,
+    },
+    clock: {
+      ...DEFAULT_CLOCK_SETTINGS,
+      ...raw?.clock,
     },
   };
 }

@@ -12,6 +12,7 @@ import {
   Table2,
   X,
 } from 'lucide-react';
+import { resolveAppNow } from '../domain/appClock';
 import {
   DOCUMENT_TYPE_LABELS,
   OFFICIAL_TABLE_RATES,
@@ -219,6 +220,7 @@ export function LedgerPage({
                   entries: filteredEntries,
                   dateFrom: `${settings.taxYear}-01-01`,
                   dateTo: `${settings.taxYear}-12-31`,
+                  generatedAt: resolveAppNow(settings.clock),
                 });
                 await downloadPdfDocument(built.docDefinition, built.fileName);
               } finally {

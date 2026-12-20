@@ -4,6 +4,7 @@ import {
   getEasterSunday,
   getNext20thDeadlineInfo,
   getPolishHolidayName,
+  getRyczaltSettlementPeriod,
 } from '../deadlines';
 
 describe('Terminy podatkowe — art. 12 § 5 Ordynacji podatkowej', () => {
@@ -65,5 +66,56 @@ describe('Terminy podatkowe — art. 12 § 5 Ordynacji podatkowej', () => {
     expect(info.deadlineDate).toBe('2027-02-22');
     // Najbliższy kwartalny termin zapłaty: 20.04.2027 (wtorek)
     expect(info.quarterlyTaxDeadlineDate).toBe('2027-04-20');
+  });
+
+  it('wyznacza Listopad 2026 dla dat 20–21 grudnia 2026 (termin przesunięty z niedzieli na 21.12)', () => {
+    const p20 = getRyczaltSettlementPeriod(new Date(2026, 11, 20), 'MONTHLY');
+    expect(p20.label).toBe('Listopad 2026');
+    expect(p20.dateFrom).toBe('2026-11-01');
+    expect(p20.dateTo).toBe('2026-11-30');
+    expect(p20.paymentDeadlineDate).toBe('2026-12-21');
+    expect(p20.monthsCount).toBe(1);
+
+    const p21 = getRyczaltSettlementPeriod(new Date(2026, 11, 21), 'MONTHLY');
+    expect(p21.label).toBe('Listopad 2026');
+    expect(p21.paymentDeadlineDate).toBe('2026-12-21');
+  });
+
+  it('obsługuje wyjątek grudnia (rozliczany do 20 stycznia następnego roku)', () => {
+    const pDec22 = getRyczaltSettlementPeriod(new Date(2026, 11, 22), 'MONTHLY');
+    expect(pDec22.label).toBe('Grudzień 2026');
+    expect(pDec22.dateFrom).toBe('2026-12-01');
+    expect(pDec22.dateTo).toBe('2026-12-31');
+    expect(pDec22.paymentDeadlineDate).toBe('2027-01-20');
+
+    const pJan15 = getRyczaltSettlementPeriod(new Date(2027, 0, 15), 'MONTHLY');
+    expect(pJan15.label).toBe('Grudzień 2026');
+    expect(pJan15.dateFrom).toBe('2026-12-01');
+    expect(pJan15.dateTo).toBe('2026-12-31');
+    expect(pJan15.paymentDeadlineDate).toBe('2027-01-20');
+  });
+
+  it('po 20 stycznia przechodzi na Styczeń 2027 z terminem 22.02.2027 (art. 12 § 5 OP)', () => {
+    const p = getRyczaltSettlementPeriod(new Date(2027, 0, 21), 'MONTHLY');
+    expect(p.label).toBe('Styczeń 2027');
+    expect(p.dateFrom).toBe('2027-01-01');
+    expect(p.dateTo).toBe('2027-01-31');
+    expect(p.paymentDeadlineDate).toBe('2027-02-22');
+  });
+
+  it('poprawnie wyznacza kwartał rozliczeniowy dla ryczałtu kwartalnego', () => {
+    const q4 = getRyczaltSettlementPeriod(new Date(2027, 0, 10), 'QUARTERLY');
+    expect(q4.label).toBe('IV kwartał 2026');
+    expect(q4.dateFrom).toBe('2026-10-01');
+    expect(q4.dateTo).toBe('2026-12-31');
+    expect(q4.monthsCount).toBe(3);
+    expect(q4.paymentDeadlineDate).toBe('2027-01-20');
+
+    const q1 = getRyczaltSettlementPeriod(new Date(2027, 1, 10), 'QUARTERLY');
+    expect(q1.label).toBe('I kwartał 2027');
+    expect(q1.dateFrom).toBe('2027-01-01');
+    expect(q1.dateTo).toBe('2027-03-31');
+    expect(q1.monthsCount).toBe(3);
+    expect(q1.paymentDeadlineDate).toBe('2027-04-20');
   });
 });

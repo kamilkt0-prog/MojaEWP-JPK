@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
+  Clock,
   FileCode2,
   LayoutDashboard,
   ListChecks,
@@ -10,6 +11,7 @@ import {
   Sparkles,
   Truck,
 } from 'lucide-react';
+import { formatPolishDateTime, resolveAppNow } from '../domain/appClock';
 import type { AppRoute, AppSettings } from '../domain/types';
 
 interface LayoutProps {
@@ -58,6 +60,16 @@ export function Layout({
   onOpenOnboarding,
   children,
 }: LayoutProps) {
+  const [deviceTick, setDeviceTick] = useState(() => new Date());
+
+  useEffect(() => {
+    if (settings.clock.mode !== 'AUTO') return;
+    const id = window.setInterval(() => setDeviceTick(new Date()), 30_000);
+    return () => window.clearInterval(id);
+  }, [settings.clock.mode]);
+
+  const appNow = resolveAppNow(settings.clock, deviceTick);
+  const isManualClock = settings.clock.mode === 'MANUAL';
   const desktopNavItems: Array<{
     id: AppRoute;
     label: string;
@@ -121,7 +133,7 @@ export function Layout({
               MojaEWP-JPK
             </div>
             <div className="text-xs text-slate-300">
-              Ryczałt {settings.taxYear} • v1-0
+              Ryczałt • v1-0
             </div>
           </div>
         </div>
@@ -169,6 +181,22 @@ export function Layout({
               <span className="h-2 w-2 rounded-full bg-teal-400" />
               Dane zapisane lokalnie (offline)
             </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('settings')}
+              className="mt-2.5 flex w-full items-center justify-between gap-1.5 rounded-lg bg-white/8 px-2 py-1.5 text-left text-[11px] text-slate-200 transition hover:bg-white/14"
+              title="Kliknij, aby zmienić datę i godzinę aplikacji w Ustawieniach"
+            >
+              <span className="flex items-center gap-1.5 tabular-nums">
+                <Clock className="h-3 w-3 text-teal-300" />
+                {formatPolishDateTime(appNow)}
+              </span>
+              {isManualClock && (
+                <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-200 ring-1 ring-amber-300/30">
+                  Ręczny
+                </span>
+              )}
+            </button>
           </div>
         </div>
       </aside>
@@ -186,7 +214,7 @@ export function Layout({
                 <div className="truncate text-sm font-semibold text-slate-900">
                   {meta.title}
                 </div>
-                <div className="text-[11px] text-slate-500">MojaEWP-JPK • {settings.taxYear}</div>
+                <div className="text-[11px] text-slate-500">MojaEWP-JPK • Ryczałt</div>
               </div>
             </div>
             <div className="flex items-center gap-1.5">

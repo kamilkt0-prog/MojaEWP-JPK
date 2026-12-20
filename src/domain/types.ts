@@ -70,6 +70,12 @@ export interface ZusDeductionSettings {
   healthMonthlyGrosze: number; // pełna miesięczna składka zdrowotna (aplikacja odlicza 50%)
 }
 
+export interface AppClockSettings {
+  mode: 'AUTO' | 'MANUAL';
+  /** Lokalna data i godzina w formacie "YYYY-MM-DDTHH:mm" gdy mode === 'MANUAL'. */
+  manualDateTime?: string;
+}
+
 export interface AppSettings {
   id: 'default';
   entityType: EntityType;
@@ -85,6 +91,7 @@ export interface AppSettings {
   favoriteRates: RyczaltRate[];
   modules: OptionalModules;
   zus: ZusDeductionSettings;
+  clock: AppClockSettings;
   onboardingCompleted: boolean;
   taxYear: number;
   isDemoData: boolean;

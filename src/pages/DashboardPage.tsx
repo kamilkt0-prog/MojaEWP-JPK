@@ -9,9 +9,10 @@ import {
   TrendingUp,
   Wallet,
 } from 'lucide-react';
+import { formatPolishDateTime, resolveAppNow } from '../domain/appClock';
 import { DOCUMENT_TYPE_LABELS, RYCZALT_RATE_MAP } from '../domain/dictionaries';
 import {
-  calculateEstimatedRyczalt,
+  calculateDashboardRyczaltSummary,
   calculateHealthThresholdProgress,
   formatGroszePln,
   getEntryTotalGrosze,
@@ -32,6 +33,16 @@ interface DashboardPageProps {
   onNavigate: (route: AppRoute) => void;
 }
 
+function formatPolishEntryCount(count: number): string {
+  if (count === 1) return '1 wpis';
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return `${count} wpisy`;
+  }
+  return `${count} wpisów`;
+}
+
 export function DashboardPage({
   settings,
   entries,
@@ -41,11 +52,24 @@ export function DashboardPage({
   const activeEntries = entries.filter((e) => e.status === 'ACTIVE');
   const annualRevenueGrosze = sumGrosze(activeEntries.map(getEntryTotalGrosze));
 
-  // Wyliczenie ryczałtu w groszach wyłącznie w arytmetyce całkowitej (z opcjonalnym ZUS)
-  const estimate = calculateEstimatedRyczalt(entries, settings.zus);
+  // Wyznaczenie okresu rozliczeniowego i ryczałtu wyłącznie dla miesiąca/kwartału poprzedzającego termin zapłaty
+  const today = resolveAppNow(settings.clock);
+  const isManualClock = settings.clock.mode === 'MANUAL';
+  const {
+    period: settlementPeriod,
+    periodActiveEntries,
+    hasPeriodData,
+    periodRevenueGrosze,
+    estimate,
+  } = calculateDashboardRyczaltSummary(
+    entries,
+    today,
+    settings.settlementFrequency,
+    settings.zus,
+  );
 
   const health = calculateHealthThresholdProgress(annualRevenueGrosze);
-  const deadline = getNext20thDeadlineInfo(new Date(), settings.settlementFrequency);
+  const deadline = getNext20thDeadlineInfo(today, settings.settlementFrequency);
 
   const errorCount = issues.filter((i) => i.severity === 'error').length;
   const warningCount = issues.filter((i) => i.severity === 'warning').length;
@@ -65,10 +89,21 @@ export function DashboardPage({
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0F2942] via-[#153B5E] to-[#0F5A58] p-5 text-white shadow-sm sm:p-6">
         <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2.5 py-1 text-xs font-medium text-teal-100 ring-1 ring-white/15">
-              <CalendarClock className="h-3.5 w-3.5" />
-              Termin {deadline.deadlineDate}
-              {deadline.wasShifted ? ' (art. 12 § 5 OP)' : ''} • {deadline.label}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2.5 py-1 text-xs font-medium text-teal-100 ring-1 ring-white/15">
+                <CalendarClock className="h-3.5 w-3.5" />
+                Termin {deadline.deadlineDate}
+                {deadline.wasShifted ? ' (art. 12 § 5 OP)' : ''} • {deadline.label}
+              </div>
+              {isManualClock && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('settings')}
+                  className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 ring-1 ring-amber-300/30 hover:bg-amber-400/30 tabular-nums"
+                >
+                  Czas ręczny: {formatPolishDateTime(today)}
+                </button>
+              )}
             </div>
             <h2 className="mt-3 text-xl font-semibold tracking-tight sm:text-2xl">
               {settings.entityType === 'OSOBA_FIZYCZNA'
@@ -131,42 +166,59 @@ export function DashboardPage({
               <Wallet className="h-4 w-4" />
             </span>
           </div>
-          {estimate.zusApplied && (
-            <div className="mt-2">
-              <span className="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/70">
-                Po odliczeniu ZUS
-              </span>
-            </div>
-          )}
-          <div
-            className={`${estimate.zusApplied ? 'mt-1.5' : 'mt-3'} text-2xl font-bold tracking-tight text-slate-900 tabular-nums`}
-          >
-            {formatGroszePln(
-              estimate.zusApplied
-                ? estimate.taxAfterZusRoundedGrosze
-                : estimate.taxBeforeZusRoundedGrosze,
-            )}
+          <div className="mt-1.5 text-[11px] font-medium text-slate-500 tabular-nums">
+            Za: <strong className="text-slate-700">{settlementPeriod.label}</strong>{' '}
+            (do {settlementPeriod.paymentDeadlineDate})
           </div>
-          {estimate.zusApplied ? (
-            <div className="mt-1 text-xs text-slate-500 tabular-nums">
-              Odliczono ZUS: {formatGroszePln(estimate.appliedDeductionGrosze)} (
-              {estimate.activeMonthsCount} mies.) • Bez ZUS:{' '}
-              {formatGroszePln(estimate.taxBeforeZusRoundedGrosze)}
-            </div>
+          {!hasPeriodData ? (
+            <>
+              <div className="mt-2 text-2xl font-bold tracking-tight text-slate-400">
+                Brak danych
+              </div>
+              <div className="mt-1 text-xs text-slate-500">
+                Brak aktywnych wpisów za okres {settlementPeriod.label}.
+              </div>
+            </>
           ) : (
-            <div className="mt-1 flex flex-col gap-1 text-xs text-slate-500">
-              <span className="tabular-nums">
-                Przed zaokr. do pełnych zł:{' '}
-                {formatGroszePln(estimate.taxBeforeZusRawGrosze)}
-              </span>
-              <button
-                type="button"
-                onClick={() => onNavigate('settings')}
-                className="inline-flex items-center gap-1 self-start font-medium text-teal-700 hover:text-teal-800"
+            <>
+              {estimate.zusApplied && (
+                <div className="mt-2">
+                  <span className="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/70">
+                    Po odliczeniu ZUS
+                  </span>
+                </div>
+              )}
+              <div
+                className={`${estimate.zusApplied ? 'mt-1.5' : 'mt-2'} text-2xl font-bold tracking-tight text-slate-900 tabular-nums`}
               >
-                Skonfiguruj ZUS w Ustawieniach <ArrowRight className="h-3 w-3" />
-              </button>
-            </div>
+                {formatGroszePln(
+                  estimate.zusApplied
+                    ? estimate.taxAfterZusRoundedGrosze
+                    : estimate.taxBeforeZusRoundedGrosze,
+                )}
+              </div>
+              {estimate.zusApplied ? (
+                <div className="mt-1 text-xs text-slate-500 tabular-nums">
+                  Przychód: {formatGroszePln(periodRevenueGrosze)} ({formatPolishEntryCount(periodActiveEntries.length)}) • Odliczono ZUS:{' '}
+                  {formatGroszePln(estimate.appliedDeductionGrosze)} • Bez ZUS:{' '}
+                  {formatGroszePln(estimate.taxBeforeZusRoundedGrosze)}
+                </div>
+              ) : (
+                <div className="mt-1 flex flex-col gap-1 text-xs text-slate-500">
+                  <span className="tabular-nums">
+                    Przychód: {formatGroszePln(periodRevenueGrosze)} ({formatPolishEntryCount(periodActiveEntries.length)}) • Przed zaokr.:{' '}
+                    {formatGroszePln(estimate.taxBeforeZusRawGrosze)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('settings')}
+                    className="inline-flex items-center gap-1 self-start font-medium text-teal-700 hover:text-teal-800"
+                  >
+                    Skonfiguruj ZUS w Ustawieniach <ArrowRight className="h-3 w-3" />
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
 

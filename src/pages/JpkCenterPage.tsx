@@ -17,6 +17,7 @@ import {
   Vault,
   Wrench,
 } from 'lucide-react';
+import { resolveAppNow } from '../domain/appClock';
 import { base64ToBytes, bytesToBase64, computeSha256Hex } from '../domain/backupCrypto';
 import { RYCZALT_RATE_MAP, RYCZALT_RATES } from '../domain/dictionaries';
 import { generateJpkStXml } from '../domain/jpkStXmlGenerator';
@@ -142,6 +143,7 @@ export function JpkCenterPage({
         dateFrom,
         dateTo,
         celZlozenia,
+        generatedAt: resolveAppNow(settings.clock),
       }),
     [settings, entries, dateFrom, dateTo, celZlozenia],
   );
@@ -154,6 +156,7 @@ export function JpkCenterPage({
         dateFrom,
         dateTo,
         celZlozenia,
+        generatedAt: resolveAppNow(settings.clock),
       }),
     [settings, fixedAssets, dateFrom, dateTo, celZlozenia],
   );
@@ -245,6 +248,7 @@ export function JpkCenterPage({
           entries,
           dateFrom,
           dateTo,
+          generatedAt: resolveAppNow(settings.clock),
         });
         await downloadPdfDocument(built.docDefinition, built.fileName);
       } else {
@@ -253,6 +257,7 @@ export function JpkCenterPage({
           assets: fixedAssets,
           dateFrom,
           dateTo,
+          generatedAt: resolveAppNow(settings.clock),
         });
         await downloadPdfDocument(built.docDefinition, built.fileName);
       }

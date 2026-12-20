@@ -11,6 +11,7 @@ import {
   Truck,
   X,
 } from 'lucide-react';
+import { resolveAppNow } from '../domain/appClock';
 import {
   ASSET_ACQUISITION_LABELS,
   ASSET_ACQUISITION_PLAIN_LABELS,
@@ -641,6 +642,7 @@ export function FixedAssetsPage({
         assets: sortedAssets,
         dateFrom: `${settings.taxYear}-01-01`,
         dateTo: `${settings.taxYear}-12-31`,
+        generatedAt: resolveAppNow(settings.clock),
       });
       await downloadPdfDocument(built.docDefinition, built.fileName);
     } finally {

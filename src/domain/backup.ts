@@ -143,6 +143,12 @@ const appSettingsSchema = z.object({
       healthMonthlyGrosze: safeIntegerSchema.refine((v) => v >= 0),
     })
     .optional(),
+  clock: z
+    .object({
+      mode: z.enum(['AUTO', 'MANUAL']),
+      manualDateTime: z.string().optional(),
+    })
+    .optional(),
   onboardingCompleted: z.boolean(),
   taxYear: safeIntegerSchema.refine((v) => v >= 2020 && v <= 2050),
   isDemoData: z.boolean(),

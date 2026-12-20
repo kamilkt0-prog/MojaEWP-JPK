@@ -16,6 +16,7 @@ import {
   Trash2,
   UploadCloud,
 } from 'lucide-react';
+import { formatLocalDateIso, resolveAppNow } from '../domain/appClock';
 import {
   COUNTRY_CODES,
   DOCUMENT_TYPE_LABELS,
@@ -71,14 +72,6 @@ interface DraftLine {
   description: string;
 }
 
-function todayIso(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
 export function QuickAddPage({
   settings,
   existingEntries,
@@ -89,7 +82,8 @@ export function QuickAddPage({
   onCancel,
 }: QuickAddPageProps) {
   const defaultRate: RyczaltRate = settings.favoriteRates[0] ?? '5.5';
-  const defaultDate = `${settings.taxYear}-02-01`;
+  const appTodayIso = formatLocalDateIso(resolveAppNow(settings.clock));
+  const defaultDate = appTodayIso;
   const isEditing = Boolean(editingEntry);
 
   const [lpText, setLpText] = useState(editingEntry ? String(editingEntry.lp) : '');
@@ -99,7 +93,7 @@ export function QuickAddPage({
   const [docType, setDocType] = useState<DocumentType>(
     editingEntry?.documentType ?? 'INVOICE_KSEF',
   );
-  const [entryDate, setEntryDate] = useState(editingEntry?.entryDate ?? todayIso());
+  const [entryDate, setEntryDate] = useState(editingEntry?.entryDate ?? appTodayIso);
   const [revenueDate, setRevenueDate] = useState(
     editingEntry?.revenueDate ?? defaultDate,
   );
@@ -189,7 +183,7 @@ export function QuickAddPage({
       setDocType(d.documentType);
       setDocumentNumber(d.documentNumber);
       setRevenueDate(d.revenueDate);
-      setEntryDate(todayIso());
+      setEntryDate(appTodayIso);
       if (d.ksefNumber) setKsefNumber(d.ksefNumber);
       if (d.contractorCountryCode) setContractorCountryCode(d.contractorCountryCode);
       setContractorTaxId(d.contractorTaxId ?? '');
@@ -279,8 +273,8 @@ export function QuickAddPage({
         setLpText('');
         setEntryStatus('ACTIVE');
         setDocType('INVOICE_KSEF');
-        setEntryDate(todayIso());
-        setRevenueDate(`${settings.taxYear}-02-01`);
+        setEntryDate(appTodayIso);
+        setRevenueDate(appTodayIso);
         setDocumentNumber('');
         setKsefNumber('');
         setContractorCountryCode('PL');
@@ -306,7 +300,7 @@ export function QuickAddPage({
       setNbpStatus(null);
       setFormError(null);
     },
-    [settings.favoriteRates, settings.taxYear],
+    [settings.favoriteRates, appTodayIso],
   );
 
   // Synchronizacja formularza po przełączeniu wpisu do edycji lub na nowy wpis

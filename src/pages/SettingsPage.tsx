@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Cloud,
   Download,
   FolderOpen,
@@ -19,6 +20,14 @@ import {
   Upload,
   User,
 } from 'lucide-react';
+import {
+  formatLocalDateIso,
+  formatLocalDateTimeInput,
+  formatLocalTimeHm,
+  formatPolishDateTime,
+  parseLocalDateTimeInput,
+  resolveAppNow,
+} from '../domain/appClock';
 import {
   parseAndValidateBackupJson,
   serializeBackupJson,
@@ -127,6 +136,15 @@ export function SettingsPage({
       : '',
   );
   const [zusError, setZusError] = useState<string | null>(null);
+  const [clockDateText, setClockDateText] = useState(() => {
+    const dt = resolveAppNow(settings.clock);
+    return formatLocalDateIso(dt);
+  });
+  const [clockTimeText, setClockTimeText] = useState(() => {
+    const dt = resolveAppNow(settings.clock);
+    return formatLocalTimeHm(dt);
+  });
+  const [clockError, setClockError] = useState<string | null>(null);
   const [officeQuery, setOfficeQuery] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
 
@@ -161,6 +179,10 @@ export function SettingsPage({
   useEffect(() => {
     setDraft(settings);
     setDriveClientId(settings.googleDriveClientId ?? '');
+    const dt = resolveAppNow(settings.clock);
+    setClockDateText(formatLocalDateIso(dt));
+    setClockTimeText(formatLocalTimeHm(dt));
+    setClockError(null);
     setSocialText(
       settings.zus.socialMonthlyGrosze > 0
         ? formatGroszePln(settings.zus.socialMonthlyGrosze, false)
@@ -218,9 +240,30 @@ export function SettingsPage({
       );
       return;
     }
+
+    let nextClock = draft.clock;
+    if (draft.clock.mode === 'MANUAL') {
+      const combined = `${clockDateText}T${clockTimeText}`;
+      const parsedDt = parseLocalDateTimeInput(combined);
+      if (!parsedDt) {
+        setClockError(
+          'Podaj poprawną datę i godzinę (np. 2027-02-15 oraz 10:30).',
+        );
+        return;
+      }
+      nextClock = {
+        mode: 'MANUAL',
+        manualDateTime: formatLocalDateTimeInput(parsedDt),
+      };
+    } else {
+      nextClock = { mode: 'AUTO' };
+    }
+
     setZusError(null);
+    setClockError(null);
     await onSave({
       ...draft,
+      clock: nextClock,
       googleDriveClientId: driveClientId.trim() || undefined,
       zus: {
         ...draft.zus,
@@ -231,6 +274,11 @@ export function SettingsPage({
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 3000);
   };
+
+  const previewAppNow =
+    draft.clock.mode === 'MANUAL'
+      ? parseLocalDateTimeInput(`${clockDateText}T${clockTimeText}`) ?? new Date()
+      : new Date();
 
   const prepareBackupContent = async (): Promise<{
     payload: BackupPayload;
@@ -877,6 +925,142 @@ export function SettingsPage({
 
           {zusError && (
             <p className="mt-2.5 text-xs font-semibold text-rose-600">{zusError}</p>
+          )}
+        </section>
+
+        {/* Data i godzina bieżąca aplikacji */}
+        <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+                <Clock className="h-4 w-4 text-[#0F2942]" />
+                Data i godzina bieżąca aplikacji
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Wpływa na termin 20. dnia miesiąca, wyliczanie „Szacowanego ryczałtu”, domyślną datę nowego wpisu oraz datę wytworzenia w plikach XML i PDF.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => {
+                const now = new Date();
+                setDraft({ ...draft, clock: { mode: 'AUTO' } });
+                setClockDateText(formatLocalDateIso(now));
+                setClockTimeText(formatLocalTimeHm(now));
+                setClockError(null);
+              }}
+              className={`rounded-xl border p-3.5 text-left transition ${
+                draft.clock.mode === 'AUTO'
+                  ? 'border-[#0F2942] bg-[#0F2942]/5 ring-1 ring-[#0F2942]'
+                  : 'border-slate-200 hover:border-slate-300'
+              }`}
+            >
+              <div className="text-sm font-semibold text-slate-900">
+                Automatycznie z urządzenia
+              </div>
+              <div className="mt-0.5 text-xs text-slate-500">
+                Pobiera aktualną datę i godzinę systemową
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!draft.clock.manualDateTime) {
+                  const now = new Date();
+                  setClockDateText(formatLocalDateIso(now));
+                  setClockTimeText(formatLocalTimeHm(now));
+                }
+                setDraft({
+                  ...draft,
+                  clock: {
+                    mode: 'MANUAL',
+                    manualDateTime:
+                      draft.clock.manualDateTime || `${clockDateText}T${clockTimeText}`,
+                  },
+                });
+                setClockError(null);
+              }}
+              className={`rounded-xl border p-3.5 text-left transition ${
+                draft.clock.mode === 'MANUAL'
+                  ? 'border-[#0F2942] bg-[#0F2942]/5 ring-1 ring-[#0F2942]'
+                  : 'border-slate-200 hover:border-slate-300'
+              }`}
+            >
+              <div className="text-sm font-semibold text-slate-900">
+                Ręcznie (własna data i godzina)
+              </div>
+              <div className="mt-0.5 text-xs text-slate-500">
+                Pozwala przetestować inny miesiąc, np. grudzień lub luty
+              </div>
+            </button>
+          </div>
+
+          {draft.clock.mode === 'MANUAL' && (
+            <div className="mt-4 flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:flex-row sm:items-end">
+              <div className="flex-1">
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Data aplikacji
+                </label>
+                <input
+                  type="date"
+                  value={clockDateText}
+                  onChange={(e) => {
+                    setClockDateText(e.target.value);
+                    setClockError(null);
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm tabular-nums outline-none focus:border-teal-600"
+                />
+              </div>
+              <div className="sm:w-36">
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Godzina
+                </label>
+                <input
+                  type="time"
+                  value={clockTimeText}
+                  onChange={(e) => {
+                    setClockTimeText(e.target.value);
+                    setClockError(null);
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm tabular-nums outline-none focus:border-teal-600"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const now = new Date();
+                  setClockDateText(formatLocalDateIso(now));
+                  setClockTimeText(formatLocalTimeHm(now));
+                  setClockError(null);
+                }}
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] shadow-xs hover:bg-slate-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5 text-teal-700" />
+                Pobierz z urządzenia
+              </button>
+            </div>
+          )}
+
+          <div
+            className={`mt-3 rounded-xl border px-4 py-2.5 text-xs ${
+              draft.clock.mode === 'MANUAL'
+                ? 'border-amber-200 bg-amber-50 text-amber-950'
+                : 'border-teal-100 bg-teal-50/70 text-teal-950'
+            }`}
+          >
+            Aktywna data i godzina w aplikacji:{' '}
+            <strong className="tabular-nums">
+              {formatPolishDateTime(previewAppNow)}
+            </strong>{' '}
+            ({draft.clock.mode === 'MANUAL' ? 'tryb ręczny — po kliknięciu „Zapisz ustawienia”' : 'tryb automatyczny z urządzenia'}).
+          </div>
+
+          {clockError && (
+            <p className="mt-2 text-xs font-semibold text-rose-600">{clockError}</p>
           )}
         </section>
 

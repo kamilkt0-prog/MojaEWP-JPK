@@ -1,7 +1,21 @@
+import {
+  getRyczaltSettlementPeriod,
+  type RyczaltSettlementPeriod,
+} from './deadlines';
 import { RYCZALT_RATE_MAP, RYCZALT_RATES } from './dictionaries';
-import type { RevenueEntry, RyczaltRate, ZusDeductionSettings } from './types';
+import type {
+  RevenueEntry,
+  RyczaltRate,
+  SettlementFrequency,
+  ZusDeductionSettings,
+} from './types';
 
-export { adjustDeadlineArt12, getNext20thDeadlineInfo } from './deadlines';
+export {
+  adjustDeadlineArt12,
+  getNext20thDeadlineInfo,
+  getRyczaltSettlementPeriod,
+} from './deadlines';
+export type { RyczaltSettlementPeriod } from './deadlines';
 
 /** Progi rocznego przychodu dla składki zdrowotnej na ryczałcie (w groszach). */
 export const HEALTH_THRESHOLD_1_GROSZE = 6_000_000; // 60 000,00 zł
@@ -219,6 +233,64 @@ export interface EstimatedRyczaltResult {
 }
 
 /**
+ * Zwraca wyłącznie aktywne wpisy przychodu mieszczące się w podanym zakresie dat K_3.
+ */
+export function filterActiveEntriesForPeriod(
+  entries: readonly RevenueEntry[],
+  dateFrom: string,
+  dateTo: string,
+): RevenueEntry[] {
+  return entries.filter((e) => {
+    if (e.status !== 'ACTIVE') return false;
+    const d = e.revenueDate.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+    return d >= dateFrom && d <= dateTo;
+  });
+}
+
+export interface DashboardRyczaltSummary {
+  period: RyczaltSettlementPeriod;
+  periodActiveEntries: RevenueEntry[];
+  hasPeriodData: boolean;
+  periodRevenueGrosze: number;
+  estimate: EstimatedRyczaltResult;
+}
+
+/**
+ * Wylicza komplet danych dla kafelka „Szacowany ryczałt” na Pulpicie:
+ * wyznacza okres rozliczeniowy (przed 20. dniem z uwzględnieniem art. 12 § 5 OP),
+ * filtruje wyłącznie aktywne wpisy wg daty przychodu K_3 i oblicza ryczałt po stawkach.
+ */
+export function calculateDashboardRyczaltSummary(
+  entries: readonly RevenueEntry[],
+  today: Date = new Date(),
+  frequency: SettlementFrequency = 'MONTHLY',
+  zus?: ZusDeductionSettings,
+): DashboardRyczaltSummary {
+  const period = getRyczaltSettlementPeriod(today, frequency);
+  const periodActiveEntries = filterActiveEntriesForPeriod(
+    entries,
+    period.dateFrom,
+    period.dateTo,
+  );
+  const hasPeriodData = periodActiveEntries.length > 0;
+  const periodRevenueGrosze = sumGrosze(periodActiveEntries.map(getEntryTotalGrosze));
+  const estimate = calculateEstimatedRyczalt(
+    periodActiveEntries,
+    zus,
+    period.monthsCount,
+  );
+
+  return {
+    period,
+    periodActiveEntries,
+    hasPeriodData,
+    periodRevenueGrosze,
+    estimate,
+  };
+}
+
+/**
  * Szacuje należny ryczałt w groszach (wyłącznie arytmetyka całkowita i BigInt).
  * Gdy skonfigurowano ZUS, odlicza 100% składek społecznych + 50% składki zdrowotnej
  * proporcjonalnie do przychodów w poszczególnych stawkach (art. 11 ust. 3 ustawy o ryczałcie).
@@ -226,6 +298,7 @@ export interface EstimatedRyczaltResult {
 export function calculateEstimatedRyczalt(
   entries: readonly RevenueEntry[],
   zus?: ZusDeductionSettings,
+  overrideMonthsCount?: number,
 ): EstimatedRyczaltResult {
   const activeEntries = entries.filter((e) => e.status === 'ACTIVE');
 
@@ -254,12 +327,18 @@ export function calculateEstimatedRyczalt(
     }
   }
 
-  const activeMonthsCount = activeMonths.size;
+  const activeMonthsCount =
+    overrideMonthsCount !== undefined && overrideMonthsCount > 0 && activeEntries.length > 0
+      ? overrideMonthsCount
+      : activeMonths.size;
 
+  // Podatek przed ZUS liczymy od łącznej sumy przychodów w danej stawce za okres
+  // (zgodnie z art. 12 i art. 21 ust. 1 ustawy o ryczałcie), bez zaokrąglania każdej linii osobno.
   const taxBeforeZusRawGrosze = sumGrosze(
-    activeEntries.flatMap((entry) =>
-      entry.lines.map((line) => calculateRyczaltTaxGrosze(line.amountGrosze, line.rate)),
-    ),
+    RYCZALT_RATES.map((r) => {
+      const rev = revenueByRate[r.value];
+      return rev === 0 ? 0 : calculateRyczaltTaxGrosze(rev, r.value);
+    }),
   );
   const taxBeforeZusRoundedGrosze = roundTaxToFullZloty(taxBeforeZusRawGrosze);
 
@@ -325,14 +404,15 @@ export function calculateEstimatedRyczalt(
     deductionByRate.set(highestRate, updated);
   }
 
-  let taxAfterRawGrosze = 0;
-  for (const rate of RYCZALT_RATES.map((r) => r.value)) {
-    const rev = revenueByRate[rate];
-    if (rev === 0) continue;
-    const ded = deductionByRate.get(rate) ?? 0;
-    const baseAfter = rev > 0 ? Math.max(0, rev - ded) : rev;
-    taxAfterRawGrosze += calculateRyczaltTaxGrosze(baseAfter, rate);
-  }
+  const taxAfterRawGrosze = sumGrosze(
+    RYCZALT_RATES.map((r) => {
+      const rev = revenueByRate[r.value];
+      if (rev === 0) return 0;
+      const ded = deductionByRate.get(r.value) ?? 0;
+      const baseAfter = rev > 0 ? Math.max(0, rev - ded) : rev;
+      return calculateRyczaltTaxGrosze(baseAfter, r.value);
+    }),
+  );
 
   const taxAfterZusRoundedGrosze = roundTaxToFullZloty(taxAfterRawGrosze);
   const taxSavingsGrosze = Math.max(
