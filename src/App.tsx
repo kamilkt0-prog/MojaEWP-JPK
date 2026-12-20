@@ -1,0 +1,116 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { Layout } from './components/Layout';
+import { OnboardingModal } from './components/OnboardingModal';
+import {
+  addRevenueEntry,
+  clearAllEntries,
+  db,
+  ensureInitialData,
+  resetDemoData,
+  saveSettings,
+  toggleEntryStatus,
+} from './db/database';
+import { DEFAULT_SETTINGS, normalizeSettings } from './domain/sampleData';
+import type { AppRoute, AppSettings } from './domain/types';
+import { validateEntry, validateSettingsForJpk } from './domain/validators';
+import { DashboardPage } from './pages/DashboardPage';
+import { JpkCenterPage } from './pages/JpkCenterPage';
+import { LedgerPage } from './pages/LedgerPage';
+import { QuickAddPage } from './pages/QuickAddPage';
+import { SettingsPage } from './pages/SettingsPage';
+
+export function App() {
+  const [ready, setReady] = useState(false);
+  const [activeRoute, setActiveRoute] = useState<AppRoute>('dashboard');
+  const [showOnboarding, setShowOnboarding] = useState(false);
+
+  useEffect(() => {
+    void ensureInitialData().then(() => setReady(true));
+  }, []);
+
+  const rawSettings = useLiveQuery(() => db.settings.get('default'), []);
+  const settings = useMemo(
+    () => (rawSettings ? normalizeSettings(rawSettings) : DEFAULT_SETTINGS),
+    [rawSettings],
+  );
+  const entries = useLiveQuery(() => db.entries.toArray(), []) ?? [];
+
+  const allIssues = useMemo(() => {
+    const list = [...validateSettingsForJpk(settings)];
+    for (const entry of entries) {
+      list.push(...validateEntry(entry, entries));
+    }
+    return list;
+  }, [settings, entries]);
+
+  const handleSaveSettings = async (next: AppSettings) => {
+    await saveSettings(next);
+  };
+
+  if (!ready) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-[#F8FAFC] text-slate-600">
+        <div className="text-center">
+          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-3 border-slate-200 border-t-[#0F2942]" />
+          <p className="mt-3 text-sm font-medium">Uruchamianie MojaEWP-JPK…</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <Layout
+        activeRoute={activeRoute}
+        onNavigate={setActiveRoute}
+        settings={settings}
+        issueCount={allIssues.length}
+        onOpenOnboarding={() => setShowOnboarding(true)}
+      >
+        {activeRoute === 'dashboard' && (
+          <DashboardPage
+            settings={settings}
+            entries={entries}
+            issues={allIssues}
+            onNavigate={setActiveRoute}
+          />
+        )}
+        {activeRoute === 'ledger' && (
+          <LedgerPage entries={entries} onToggleStatus={toggleEntryStatus} />
+        )}
+        {activeRoute === 'quick-add' && (
+          <QuickAddPage
+            settings={settings}
+            existingEntries={entries}
+            onAddEntry={async (entry) => {
+              await addRevenueEntry(entry);
+            }}
+            onSaved={() => setActiveRoute('ledger')}
+          />
+        )}
+        {activeRoute === 'jpk-center' && (
+          <JpkCenterPage settings={settings} entries={entries} issues={allIssues} />
+        )}
+        {activeRoute === 'settings' && (
+          <SettingsPage
+            settings={settings}
+            onSave={handleSaveSettings}
+            onOpenOnboarding={() => setShowOnboarding(true)}
+            onResetDemo={resetDemoData}
+            onClearEntries={clearAllEntries}
+          />
+        )}
+      </Layout>
+
+      {showOnboarding && (
+        <OnboardingModal
+          settings={settings}
+          onSave={handleSaveSettings}
+          onClose={() => setShowOnboarding(false)}
+        />
+      )}
+    </>
+  );
+}
+export default App;
