@@ -12,12 +12,12 @@ import {
 import { formatPolishDateTime, resolveAppNow } from '../domain/appClock';
 import { DOCUMENT_TYPE_LABELS, RYCZALT_RATE_MAP } from '../domain/dictionaries';
 import {
+  calculateDashboardAnnualRevenueSummary,
   calculateDashboardRyczaltSummary,
   calculateHealthThresholdProgress,
   formatGroszePln,
   getEntryTotalGrosze,
   getNext20thDeadlineInfo,
-  sumGrosze,
 } from '../domain/money';
 import type {
   AppRoute,
@@ -49,12 +49,12 @@ export function DashboardPage({
   issues,
   onNavigate,
 }: DashboardPageProps) {
-  const activeEntries = entries.filter((e) => e.status === 'ACTIVE');
-  const annualRevenueGrosze = sumGrosze(activeEntries.map(getEntryTotalGrosze));
-
-  // Wyznaczenie okresu rozliczeniowego i ryczałtu wyłącznie dla miesiąca/kwartału poprzedzającego termin zapłaty
+  // Aktualna data i godzina aplikacji (ręczna z Ustawień lub zsynchronizowana z urządzenia)
   const today = resolveAppNow(settings.clock);
   const isManualClock = settings.clock.mode === 'MANUAL';
+  const annualSummary = calculateDashboardAnnualRevenueSummary(entries, today);
+
+  // Wyznaczenie okresu rozliczeniowego i ryczałtu wyłącznie dla miesiąca/kwartału poprzedzającego termin zapłaty
   const {
     period: settlementPeriod,
     periodActiveEntries,
@@ -68,7 +68,7 @@ export function DashboardPage({
     settings.zus,
   );
 
-  const health = calculateHealthThresholdProgress(annualRevenueGrosze);
+  const health = calculateHealthThresholdProgress(annualSummary.annualRevenueGrosze);
   const deadline = getNext20thDeadlineInfo(today, settings.settlementFrequency);
 
   const errorCount = issues.filter((i) => i.severity === 'error').length;
@@ -143,17 +143,21 @@ export function DashboardPage({
         <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between text-slate-500">
             <span className="text-xs font-semibold uppercase tracking-wide">
-              Przychód {settings.taxYear}
+              Przychód {annualSummary.year}
             </span>
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-50 text-teal-700">
               <TrendingUp className="h-4 w-4" />
             </span>
           </div>
           <div className="mt-3 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
-            {formatGroszePln(annualRevenueGrosze)}
+            {formatGroszePln(annualSummary.annualRevenueGrosze)}
           </div>
           <div className="mt-1 text-xs text-slate-500">
-            {activeEntries.length} aktywnych dokumentów (anulowane pominięte)
+            {annualSummary.activeEntriesInYear.length} aktywnych dokumentów w{' '}
+            {annualSummary.year} r.{' '}
+            {annualSummary.otherYearsActiveCount > 0
+              ? `(w innych latach: ${annualSummary.otherYearsActiveCount})`
+              : '(anulowane pominięte)'}
           </div>
         </div>
 

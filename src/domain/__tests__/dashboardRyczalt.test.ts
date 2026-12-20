@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  calculateDashboardAnnualRevenueSummary,
   calculateDashboardRyczaltSummary,
   calculateEstimatedRyczalt,
   filterActiveEntriesForPeriod,
@@ -294,5 +295,42 @@ describe('Kafelek „Szacowany ryczałt” — izolacja miesiąca, anulowania i 
     expect(onFeb23.period.label).toBe('Luty 2027');
     expect(onFeb23.periodRevenueGrosze).toBe(300_000);
     expect(onFeb23.estimate.taxBeforeZusRoundedGrosze).toBe(16_500);
+  });
+});
+
+describe('Kafelek „Przychód <ROK>” — rok z ustawionego zegara aplikacji lub urządzenia', () => {
+  it('wyświetla rok z daty bieżącej (np. 2026 vs 2027) i zlicza wyłącznie aktywne wpisy tego roku', () => {
+    const dec2026 = makeEntry({
+      id: 'y-2026',
+      revenueDate: '2026-12-15',
+      lines: [{ rate: '5.5', amountGrosze: 300_000 }], // 3 000,00 zł
+    });
+    const jan2027Cancelled = makeEntry({
+      id: 'y-2027-c',
+      revenueDate: '2027-01-20',
+      status: 'CANCELLED',
+      lines: [{ rate: '5.5', amountGrosze: 900_000 }],
+    });
+    const all = [dec2026, ...SAMPLE_ENTRIES, jan2027Cancelled];
+
+    const summary2026 = calculateDashboardAnnualRevenueSummary(all, new Date(2026, 11, 20));
+    expect(summary2026.year).toBe(2026);
+    expect(summary2026.activeEntriesInYear).toHaveLength(1);
+    expect(summary2026.annualRevenueGrosze).toBe(300_000);
+    expect(summary2026.otherYearsActiveCount).toBe(6);
+
+    const summary2027 = calculateDashboardAnnualRevenueSummary(all, new Date(2027, 1, 15));
+    expect(summary2027.year).toBe(2027);
+    expect(summary2027.activeEntriesInYear).toHaveLength(6);
+    expect(summary2027.annualRevenueGrosze).toBe(4_169_108);
+    expect(summary2027.otherYearsActiveCount).toBe(1);
+  });
+
+  it('dla pustej bazy (po wyczyszczeniu wszystkich wpisów) zwraca 0,00 zł i 0 wpisów', () => {
+    const empty = calculateDashboardAnnualRevenueSummary([], new Date(2026, 11, 20));
+    expect(empty.year).toBe(2026);
+    expect(empty.activeEntriesInYear).toHaveLength(0);
+    expect(empty.annualRevenueGrosze).toBe(0);
+    expect(empty.otherYearsActiveCount).toBe(0);
   });
 });

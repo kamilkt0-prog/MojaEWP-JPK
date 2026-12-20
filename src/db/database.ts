@@ -318,24 +318,33 @@ export async function resetDemoData(): Promise<void> {
 
 export async function clearAllEntries(): Promise<void> {
   const now = new Date().toISOString();
-  await db.transaction('rw', db.settings, db.entries, db.auditLogs, async () => {
-    const count = await db.entries.count();
-    await db.entries.clear();
-    const s = await db.settings.get('default');
-    if (s) {
-      await db.settings.put({ ...s, isDemoData: false });
-    }
-    await db.auditLogs.add(
-      createAuditEvent(
-        'REVENUE_ENTRY',
-        'all-entries',
-        'CLEAR',
-        `Wyczyszczono wszystkie wpisy ewidencji przychodów (${count})`,
-        'Historia zmian (Audit Log) pozostała nienaruszona.',
-        now,
-      ),
-    );
-  });
+  await db.transaction(
+    'rw',
+    db.settings,
+    db.entries,
+    db.fixedAssets,
+    db.auditLogs,
+    async () => {
+      const entriesCount = await db.entries.count();
+      const assetsCount = await db.fixedAssets.count();
+      await db.entries.clear();
+      await db.fixedAssets.clear();
+      const s = await db.settings.get('default');
+      if (s) {
+        await db.settings.put({ ...s, isDemoData: false });
+      }
+      await db.auditLogs.add(
+        createAuditEvent(
+          'REVENUE_ENTRY',
+          'all-entries',
+          'CLEAR',
+          `Wyczyszczono wszystkie wpisy: ${entriesCount} przychodów i ${assetsCount} składników ST/WNiP`,
+          'Historia zmian (Audit Log) pozostała nienaruszona.',
+          now,
+        ),
+      );
+    },
+  );
 }
 
 export async function clearAllFixedAssets(): Promise<void> {

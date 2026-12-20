@@ -1373,7 +1373,15 @@ export function SettingsPage({
         <div className="flex flex-wrap gap-2.5 border-t border-slate-100 pt-3">
           <button
             type="button"
-            onClick={() => void onResetDemo()}
+            onClick={() =>
+              void onResetDemo().then(() => {
+                setBackupNotice({
+                  kind: 'ok',
+                  message:
+                    'Przywrócono przykładowe wpisy w Ewidencji Przychodów oraz module Środki trwałe (ST).',
+                });
+              })
+            }
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
             <RotateCcw className="h-3.5 w-3.5" />
@@ -1381,7 +1389,15 @@ export function SettingsPage({
           </button>
           <button
             type="button"
-            onClick={() => void onClearEntries()}
+            onClick={() =>
+              void onClearEntries().then(() => {
+                setBackupNotice({
+                  kind: 'ok',
+                  message:
+                    'Wyczyszczono wszystkie wpisy z Ewidencji Przychodów oraz modułu Środki trwałe (ST).',
+                });
+              })
+            }
             className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
           >
             <Trash2 className="h-3.5 w-3.5" />

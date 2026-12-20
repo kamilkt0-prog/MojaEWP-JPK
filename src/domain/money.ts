@@ -248,6 +248,42 @@ export function filterActiveEntriesForPeriod(
   });
 }
 
+export interface DashboardAnnualRevenueSummary {
+  year: number;
+  activeEntriesInYear: RevenueEntry[];
+  annualRevenueGrosze: number;
+  otherYearsActiveCount: number;
+}
+
+/**
+ * Wylicza roczny przychód dla kafelka „Przychód <ROK>” oraz progów składki zdrowotnej
+ * na podstawie roku z aktualnie ustawionego zegara aplikacji (ręcznego lub z urządzenia).
+ */
+export function calculateDashboardAnnualRevenueSummary(
+  entries: readonly RevenueEntry[],
+  today: Date = new Date(),
+): DashboardAnnualRevenueSummary {
+  const year = today.getFullYear();
+  const activeEntriesInYear = filterActiveEntriesForPeriod(
+    entries,
+    `${year}-01-01`,
+    `${year}-12-31`,
+  );
+  const annualRevenueGrosze = sumGrosze(activeEntriesInYear.map(getEntryTotalGrosze));
+  const totalActiveCount = entries.filter((e) => e.status === 'ACTIVE').length;
+  const otherYearsActiveCount = Math.max(
+    0,
+    totalActiveCount - activeEntriesInYear.length,
+  );
+
+  return {
+    year,
+    activeEntriesInYear,
+    annualRevenueGrosze,
+    otherYearsActiveCount,
+  };
+}
+
 export interface DashboardRyczaltSummary {
   period: RyczaltSettlementPeriod;
   periodActiveEntries: RevenueEntry[];
