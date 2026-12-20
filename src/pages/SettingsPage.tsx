@@ -1394,7 +1394,7 @@ export function SettingsPage({
                 setBackupNotice({
                   kind: 'ok',
                   message:
-                    'Wyczyszczono wszystkie wpisy z Ewidencji Przychodów oraz modułu Środki trwałe (ST).',
+                    'Wyczyszczono wszystkie wpisy z Ewidencji Przychodów, modułu Środki trwałe (ST) oraz Dziennika zmian (Audit Log).',
                 });
               })
             }

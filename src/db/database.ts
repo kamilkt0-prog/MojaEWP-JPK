@@ -317,7 +317,6 @@ export async function resetDemoData(): Promise<void> {
 }
 
 export async function clearAllEntries(): Promise<void> {
-  const now = new Date().toISOString();
   await db.transaction(
     'rw',
     db.settings,
@@ -325,24 +324,13 @@ export async function clearAllEntries(): Promise<void> {
     db.fixedAssets,
     db.auditLogs,
     async () => {
-      const entriesCount = await db.entries.count();
-      const assetsCount = await db.fixedAssets.count();
       await db.entries.clear();
       await db.fixedAssets.clear();
+      await db.auditLogs.clear();
       const s = await db.settings.get('default');
       if (s) {
         await db.settings.put({ ...s, isDemoData: false });
       }
-      await db.auditLogs.add(
-        createAuditEvent(
-          'REVENUE_ENTRY',
-          'all-entries',
-          'CLEAR',
-          `Wyczyszczono wszystkie wpisy: ${entriesCount} przychodów i ${assetsCount} składników ST/WNiP`,
-          'Historia zmian (Audit Log) pozostała nienaruszona.',
-          now,
-        ),
-      );
     },
   );
 }
