@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { Building2, Check, Sparkles, User, X } from 'lucide-react';
-import { RYCZALT_RATES } from '../domain/dictionaries';
+import { useEffect, useMemo, useState } from 'react';
+import { Building2, Check, Search, Sparkles, User, X } from 'lucide-react';
+import { getTaxOfficeName, RYCZALT_RATES, TAX_OFFICES } from '../domain/dictionaries';
 import type { AppSettings, RyczaltRate } from '../domain/types';
+import { isValidPolishNip } from '../domain/validators';
 
 interface OnboardingModalProps {
   settings: AppSettings;
@@ -11,7 +12,22 @@ interface OnboardingModalProps {
 
 export function OnboardingModal({ settings, onSave, onClose }: OnboardingModalProps) {
   const [draft, setDraft] = useState<AppSettings>(settings);
+  const [officeQuery, setOfficeQuery] = useState('');
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setDraft(settings);
+  }, [settings]);
+
+  const filteredOffices = useMemo(() => {
+    const q = officeQuery.trim().toLowerCase();
+    if (!q) return TAX_OFFICES;
+    return TAX_OFFICES.filter(
+      (o) => o.code.includes(q) || o.name.toLowerCase().includes(q),
+    );
+  }, [officeQuery]);
+
+  const nipValid = isValidPolishNip(draft.nip);
 
   const toggleRate = (rate: RyczaltRate) => {
     setDraft((prev) => {
@@ -39,7 +55,7 @@ export function OnboardingModal({ settings, onSave, onClose }: OnboardingModalPr
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-xs sm:items-center sm:p-4">
-      <div className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl safe-bottom">
+      <div className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl safe-bottom">
         <div className="flex items-start justify-between border-b border-slate-100 px-6 py-5">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
@@ -83,7 +99,7 @@ export function OnboardingModal({ settings, onSave, onClose }: OnboardingModalPr
                 <User className="h-5 w-5 text-[#0F2942]" />
                 <div>
                   <div className="text-sm font-semibold text-slate-900">JDG (osoba fizyczna)</div>
-                  <div className="text-xs text-slate-500">XML: OsobaFizyczna</div>
+                  <div className="text-xs text-slate-500">XML: OsobaFizyczna (prefiksy etd:)</div>
                 </div>
               </button>
               <button
@@ -98,16 +114,168 @@ export function OnboardingModal({ settings, onSave, onClose }: OnboardingModalPr
                 <Building2 className="h-5 w-5 text-[#0F2942]" />
                 <div>
                   <div className="text-sm font-semibold text-slate-900">Spółka cywilna / jawna</div>
-                  <div className="text-xs text-slate-500">XML: OsobaNiefizyczna</div>
+                  <div className="text-xs text-slate-500">XML: OsobaNiefizyczna (przestrzeń tns)</div>
                 </div>
               </button>
             </div>
           </div>
 
-          {/* 2. Częstotliwość */}
+          {/* 2. Profil firmy (węzeł Podmiot1 w XML) */}
+          <div>
+            <div className="mb-1 text-sm font-semibold text-slate-800">
+              2. Profil firmy (węzeł Podmiot1 w XML)
+            </div>
+            <p className="mb-3 text-xs text-slate-500">
+              Uzupełnij dane podatnika potrzebne do ewidencji i generowania plików JPK.
+            </p>
+
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+              <div className={draft.entityType === 'OSOBA_NIEFIZYCZNA' ? 'sm:col-span-2' : ''}>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  NIP podatnika (10 cyfr bez kresek)
+                </label>
+                <input
+                  type="text"
+                  value={draft.nip}
+                  onChange={(e) =>
+                    setDraft({ ...draft, nip: e.target.value.replace(/[\s-]/g, '') })
+                  }
+                  placeholder="np. 5261040828"
+                  className={`w-full rounded-xl border px-3 py-2.5 text-sm tabular-nums outline-none focus:ring-2 ${
+                    draft.nip && !nipValid
+                      ? 'border-rose-400 focus:ring-rose-500/20'
+                      : 'border-slate-200 focus:border-teal-600 focus:ring-teal-600/15'
+                  }`}
+                />
+                {draft.nip && !nipValid && (
+                  <p className="mt-1 text-xs text-rose-600">
+                    Niepoprawna suma kontrolna NIP.
+                  </p>
+                )}
+              </div>
+
+              {draft.entityType === 'OSOBA_FIZYCZNA' ? (
+                <>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Pierwsze imię
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={30}
+                      value={draft.firstName}
+                      onChange={(e) => setDraft({ ...draft, firstName: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Nazwisko
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={81}
+                      value={draft.lastName}
+                      onChange={(e) => setDraft({ ...draft, lastName: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Data urodzenia
+                    </label>
+                    <input
+                      type="date"
+                      value={draft.birthDate}
+                      onChange={(e) => setDraft({ ...draft, birthDate: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm tabular-nums outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15"
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Pełna nazwa podmiotu (spółki)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={240}
+                    value={draft.fullName}
+                    onChange={(e) => setDraft({ ...draft, fullName: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  E-mail (opcjonalnie)
+                </label>
+                <input
+                  type="email"
+                  value={draft.email}
+                  onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Telefon (opcjonalnie, max 16 znaków)
+                </label>
+                <input
+                  type="tel"
+                  maxLength={16}
+                  value={draft.phone}
+                  onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm tabular-nums outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15"
+                />
+              </div>
+            </div>
+
+            {/* Wyszukiwarka kodu urzędu skarbowego */}
+            <div className="mt-4 space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-slate-800">
+                  Urząd skarbowy właściwy dla PIT (KodUrzedu)
+                </label>
+                <span className="rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-[#0F2942] ring-1 ring-slate-200 tabular-nums">
+                  Wybrano: {draft.taxOfficeCode} — {getTaxOfficeName(draft.taxOfficeCode)}
+                </span>
+              </div>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={officeQuery}
+                  onChange={(e) => setOfficeQuery(e.target.value)}
+                  placeholder="Szukaj po mieście lub kodzie (np. Kraków, 1435)…"
+                  className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-teal-600"
+                />
+              </div>
+              <select
+                value={draft.taxOfficeCode}
+                onChange={(e) => setDraft({ ...draft, taxOfficeCode: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-teal-600"
+              >
+                {filteredOffices.length === 0 ? (
+                  <option value={draft.taxOfficeCode}>
+                    Brak dopasowań — obecny: {draft.taxOfficeCode} — {getTaxOfficeName(draft.taxOfficeCode)}
+                  </option>
+                ) : (
+                  filteredOffices.map((office) => (
+                    <option key={office.code} value={office.code}>
+                      {office.code} — {office.name}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+          </div>
+
+          {/* 3. Częstotliwość */}
           <div>
             <div className="mb-2.5 text-sm font-semibold text-slate-800">
-              2. Jak często płacisz ryczałt?
+              3. Jak często płacisz ryczałt?
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               {(
@@ -133,10 +301,10 @@ export function OnboardingModal({ settings, onSave, onClose }: OnboardingModalPr
             </div>
           </div>
 
-          {/* 3. Ulubione stawki */}
+          {/* 4. Ulubione stawki */}
           <div>
             <div className="mb-1 text-sm font-semibold text-slate-800">
-              3. Twoje główne stawki ryczałtu
+              4. Twoje główne stawki ryczałtu
             </div>
             <p className="mb-2.5 text-xs text-slate-500">
               Wybrane stawki będą widoczne na wierzchu przy dodawaniu przychodu. Pozostałe ukryjemy pod ręką.
@@ -163,10 +331,10 @@ export function OnboardingModal({ settings, onSave, onClose }: OnboardingModalPr
             </div>
           </div>
 
-          {/* 4. Moduły opcjonalne */}
+          {/* 5. Moduły opcjonalne */}
           <div>
             <div className="mb-2.5 text-sm font-semibold text-slate-800">
-              4. Dodatkowe funkcje (włącz tylko jeśli potrzebujesz)
+              5. Dodatkowe funkcje (włącz tylko jeśli potrzebujesz)
             </div>
             <div className="space-y-2">
               {(

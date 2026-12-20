@@ -605,7 +605,7 @@ export function SettingsPage({
                 <div className="text-sm font-semibold text-slate-900">
                   JDG (osoba fizyczna)
                 </div>
-                <div className="text-xs text-slate-500">Prefiksy etd: w XML</div>
+                <div className="text-xs text-slate-500">XML: OsobaFizyczna (prefiksy etd:)</div>
               </div>
             </button>
             <button
@@ -622,7 +622,7 @@ export function SettingsPage({
                 <div className="text-sm font-semibold text-slate-900">
                   Spółka cywilna / jawna
                 </div>
-                <div className="text-xs text-slate-500">Elementy w przestrzeni tns</div>
+                <div className="text-xs text-slate-500">XML: OsobaNiefizyczna (przestrzeń tns)</div>
               </div>
             </button>
           </div>
