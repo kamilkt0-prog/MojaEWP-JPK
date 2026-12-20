@@ -8,6 +8,7 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  Truck,
 } from 'lucide-react';
 import type { AppRoute, AppSettings } from '../domain/types';
 
@@ -28,6 +29,10 @@ const ROUTE_META: Record<AppRoute, { title: string; subtitle: string }> = {
   ledger: {
     title: 'Ewidencja Przychodów',
     subtitle: 'Widok codzienny i urzędowa tabela 17-kolumnowa (Dz.U. 2025 poz. 1294)',
+  },
+  'fixed-assets': {
+    title: 'Wykaz ST i WNiP',
+    subtitle: 'Środki trwałe oraz wartości niematerialne i prawne (JPK_ST(1) — węzeł EWP)',
   },
   'quick-add': {
     title: 'Szybki wpis',
@@ -51,24 +56,42 @@ export function Layout({
   onOpenOnboarding,
   children,
 }: LayoutProps) {
-  const navItems: Array<{
+  const desktopNavItems: Array<{
     id: AppRoute;
     label: string;
+    icon: typeof LayoutDashboard;
+    badge?: number;
+  }> = [
+    { id: 'dashboard', label: 'Pulpit', icon: LayoutDashboard },
+    { id: 'ledger', label: 'Ewidencja', icon: ListChecks },
+    { id: 'fixed-assets', label: 'Środki trwałe (ST)', icon: Truck },
+    { id: 'quick-add', label: 'Szybki wpis', icon: PlusCircle },
+    {
+      id: 'jpk-center',
+      label: 'Centrum JPK',
+      icon: FileCode2,
+      badge: issueCount > 0 ? issueCount : undefined,
+    },
+    { id: 'settings', label: 'Ustawienia', icon: Settings },
+  ];
+
+  // Dolny pasek mobilny: 5 wygodnych przycisków (Ustawienia w górnym pasku telefonu)
+  const mobileNavItems: Array<{
+    id: AppRoute;
     mobileLabel: string;
     icon: typeof LayoutDashboard;
     badge?: number;
   }> = [
-    { id: 'dashboard', label: 'Pulpit', mobileLabel: 'Pulpit', icon: LayoutDashboard },
-    { id: 'ledger', label: 'Ewidencja', mobileLabel: 'Ewidencja', icon: ListChecks },
-    { id: 'quick-add', label: 'Szybki wpis', mobileLabel: 'Dodaj', icon: PlusCircle },
+    { id: 'dashboard', mobileLabel: 'Pulpit', icon: LayoutDashboard },
+    { id: 'ledger', mobileLabel: 'Ewidencja', icon: ListChecks },
+    { id: 'quick-add', mobileLabel: 'Dodaj', icon: PlusCircle },
+    { id: 'fixed-assets', mobileLabel: 'Majątek ST', icon: Truck },
     {
       id: 'jpk-center',
-      label: 'Centrum JPK_EWP',
       mobileLabel: 'JPK',
       icon: FileCode2,
       badge: issueCount > 0 ? issueCount : undefined,
     },
-    { id: 'settings', label: 'Ustawienia', mobileLabel: 'Ustawienia', icon: Settings },
   ];
 
   const meta = ROUTE_META[activeRoute];
@@ -96,7 +119,7 @@ export function Layout({
         </div>
 
         <nav className="flex-1 space-y-1 px-3 py-5" aria-label="Nawigacja główna">
-          {navItems.map((item) => {
+          {desktopNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeRoute === item.id;
             return (
@@ -158,14 +181,28 @@ export function Layout({
                 <div className="text-[11px] text-slate-500">MojaEWP-JPK • {settings.taxYear}</div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onOpenOnboarding}
-              className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-teal-600" />
-              Kreator
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onOpenOnboarding}
+                className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-teal-600" />
+                Kreator
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('settings')}
+                aria-label="Ustawienia"
+                className={`flex h-8 w-8 items-center justify-center rounded-full border transition ${
+                  activeRoute === 'settings'
+                    ? 'border-[#0F2942] bg-[#0F2942] text-white'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <Settings className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         </header>
 
@@ -227,7 +264,7 @@ export function Layout({
         className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md lg:hidden safe-bottom"
       >
         <div className="mx-auto grid max-w-lg grid-cols-5 items-end px-1 pt-1.5 pb-1.5">
-          {navItems.map((item) => {
+          {mobileNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeRoute === item.id;
             const isCenterAdd = item.id === 'quick-add';

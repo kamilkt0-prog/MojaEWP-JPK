@@ -1,4 +1,9 @@
-import type { AppSettings, RevenueEntry, ZusDeductionSettings } from './types';
+import type {
+  AppSettings,
+  FixedAssetEntry,
+  RevenueEntry,
+  ZusDeductionSettings,
+} from './types';
 
 export const DEFAULT_ZUS_SETTINGS: ZusDeductionSettings = {
   enabled: false,
@@ -202,5 +207,78 @@ export const SAMPLE_ENTRIES: readonly RevenueEntry[] = [
     status: 'CANCELLED',
     createdAt: '2027-01-29T09:00:00Z',
     updatedAt: '2027-01-29T10:00:00Z',
+  },
+];
+
+export const SAMPLE_FIXED_ASSETS: readonly FixedAssetEntry[] = [
+  {
+    id: 'st-demo-1',
+    lp: 1,
+    assetKind: 'ST',
+    acquisitionDate: '2025-03-10',
+    acceptanceDate: '2025-03-12',
+    acceptanceDocumentNumber: 'OT/01/2025',
+    acquisitionType: 'F',
+    name: 'Samochód dostawczy Renault Master Furgon',
+    kstSymbol: '742',
+    depreciationRateBps: 2000, // 20,00%
+    initialValueGrosze: 11_850_000, // 118 500,00 zł
+    reclassification: '2',
+    createdAt: '2025-03-12T08:00:00Z',
+    updatedAt: '2025-03-12T08:00:00Z',
+  },
+  {
+    id: 'st-demo-2',
+    lp: 2,
+    assetKind: 'ST',
+    acquisitionDate: '2026-04-02',
+    acceptanceDate: '2026-04-05',
+    acceptanceDocumentNumber: 'OT/01/2026',
+    acquisitionType: 'F',
+    name: 'Zagęszczarka gruntu dwukierunkowa (ulepszona)',
+    kstSymbol: '581',
+    depreciationRateBps: 2000, // 20,00%
+    initialValueGrosze: 1_840_000, // 18 400,00 zł
+    updatedInitialValueGrosze: 2_120_000, // 21 200,00 zł po modernizacji
+    reclassification: '2',
+    createdAt: '2026-04-05T09:30:00Z',
+    updatedAt: '2026-09-10T11:00:00Z',
+  },
+  {
+    id: 'st-demo-3',
+    lp: 3,
+    assetKind: 'WNIP',
+    acquisitionDate: '2026-06-18',
+    acceptanceDate: '2026-06-20',
+    acceptanceDocumentNumber: 'OT/02/2026',
+    acquisitionType: 'F',
+    name: 'Licencja bezterminowa oprogramowania CAD/BIM',
+    depreciationRateBps: 5000, // 50,00%
+    initialValueGrosze: 1_290_000, // 12 900,00 zł
+    reclassification: '2',
+    createdAt: '2026-06-20T12:00:00Z',
+    updatedAt: '2026-06-20T12:00:00Z',
+  },
+  {
+    id: 'st-demo-4',
+    lp: 4,
+    assetKind: 'ST',
+    acquisitionDate: '2024-02-14',
+    acceptanceDate: '2024-02-15',
+    acceptanceDocumentNumber: 'OT/01/2024',
+    acquisitionType: 'S',
+    name: 'Młot wyburzeniowy hydrauliczny (sprzedany)',
+    kstSymbol: '581',
+    depreciationRateBps: 2000, // 20,00%
+    initialValueGrosze: 650_000, // 6 500,00 zł
+    disposal: {
+      date: '2027-01-20',
+      reason: 'S',
+      documentNumber: 'FV/ZBYCIE/01/2027',
+      ksefNumbers: ['5261040828-20270120-FEDCBA-654321-07'],
+    },
+    reclassification: '2',
+    createdAt: '2024-02-15T08:00:00Z',
+    updatedAt: '2027-01-20T14:00:00Z',
   },
 ];

@@ -1,4 +1,10 @@
-import type { DocumentType, RyczaltRate } from './types';
+import type {
+  AssetAcquisitionCode,
+  AssetDisposalReasonCode,
+  AssetKind,
+  DocumentType,
+  RyczaltRate,
+} from './types';
 
 export interface RateInfo {
   value: RyczaltRate;
@@ -327,3 +333,71 @@ export const VALID_TAX_OFFICE_CODES = new Set(TAX_OFFICES.map((o) => o.code));
 export function getTaxOfficeName(code: string): string {
   return TAX_OFFICES.find((o) => o.code === code)?.name ?? `Kod urzędu: ${code}`;
 }
+
+export const ASSET_KIND_LABELS: Record<
+  AssetKind,
+  { label: string; shortLabel: string; xmlField: 'F_2' | 'F_3'; description: string }
+> = {
+  ST: {
+    label: 'Środek trwały (F_2)',
+    shortLabel: 'ST',
+    xmlField: 'F_2',
+    description: 'Data nabycia lub wytworzenia środka trwałego (pole F_2 w JPK_ST).',
+  },
+  WNIP: {
+    label: 'WNiP (F_3)',
+    shortLabel: 'WNiP',
+    xmlField: 'F_3',
+    description: 'Data nabycia wartości niematerialnej i prawnej lub zakończenia prac rozwojowych (pole F_3).',
+  },
+};
+
+export const ASSET_ACQUISITION_LABELS: Record<AssetAcquisitionCode, string> = {
+  S: 'S — umowa sprzedaży',
+  D: 'D — darowizna',
+  N: 'N — wkład niepieniężny',
+  W: 'W — wytworzenie',
+  F: 'F — faktura VAT',
+  I: 'I — inne',
+};
+
+export const ASSET_DISPOSAL_REASON_LABELS: Record<AssetDisposalReasonCode, string> = {
+  S: 'S — sprzedaż',
+  X: 'X — stwierdzenie niedoboru',
+  K: 'K — kradzież',
+  D: 'D — darowizna',
+  N: 'N — wkład niepieniężny',
+  I: 'I — inne',
+};
+
+/** Czytelne polskie nazwy sposobów nabycia (bez technicznych kodów XML) do tabel urzędowych i PDF. */
+export const ASSET_ACQUISITION_PLAIN_LABELS: Record<AssetAcquisitionCode, string> = {
+  S: 'Umowa sprzedaży',
+  D: 'Darowizna',
+  N: 'Wkład niepieniężny',
+  W: 'Wytworzenie',
+  F: 'Faktura VAT',
+  I: 'Inne',
+};
+
+/** Czytelne polskie nazwy przyczyn wykreślenia (bez technicznych kodów XML) do tabel urzędowych i PDF. */
+export const ASSET_DISPOSAL_PLAIN_LABELS: Record<AssetDisposalReasonCode, string> = {
+  S: 'Sprzedaż',
+  X: 'Stwierdzenie niedoboru',
+  K: 'Kradzież',
+  D: 'Darowizna',
+  N: 'Wkład niepieniężny',
+  I: 'Inne',
+};
+
+export const COMMON_DEPRECIATION_PRESETS: readonly {
+  bps: number;
+  label: string;
+  hint: string;
+}[] = [
+  { bps: 1400, label: '14%', hint: 'Maszyny budowlane' },
+  { bps: 2000, label: '20%', hint: 'Samochody / urządzenia' },
+  { bps: 3000, label: '30%', hint: 'Komputery' },
+  { bps: 5000, label: '50%', hint: 'Oprogramowanie / WNiP' },
+  { bps: 0, label: '0%', hint: 'Bez amortyzacji (np. grunt)' },
+] as const;

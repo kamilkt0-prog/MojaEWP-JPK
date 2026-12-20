@@ -5,10 +5,13 @@ import {
   calculateHealthDeduction50Grosze,
   calculateHealthThresholdProgress,
   calculateRyczaltTaxGrosze,
+  formatBpsPl,
+  formatBpsXml,
   formatGroszePln,
   formatGroszeXml,
   HEALTH_THRESHOLD_1_GROSZE,
   HEALTH_THRESHOLD_2_GROSZE,
+  parsePercentToBps,
   parsePlnToGrosze,
   roundTaxToFullZloty,
   sumGrosze,
@@ -165,5 +168,21 @@ describe('Arytmetyka finansowa w groszach (zero błędów zaokrągleń)', () => 
     });
     expect(capped.appliedDeductionGrosze).toBe(1_000_000);
     expect(capped.taxAfterZusRoundedGrosze).toBe(0);
+  });
+
+  it('parsuje i formatuje stawki amortyzacyjne F_9 w setnych procenta (zero float)', () => {
+    expect(parsePercentToBps('20')).toBe(2000);
+    expect(parsePercentToBps('33,33')).toBe(3333);
+    expect(parsePercentToBps('0.5')).toBe(50);
+    expect(parsePercentToBps('100%')).toBe(10_000);
+    expect(parsePercentToBps('0')).toBe(0);
+    expect(parsePercentToBps('100,01')).toBeNull();
+    expect(parsePercentToBps('-5')).toBeNull();
+    expect(parsePercentToBps('20,123')).toBeNull();
+
+    expect(formatBpsXml(2000)).toBe('20.00');
+    expect(formatBpsXml(3333)).toBe('33.33');
+    expect(formatBpsXml(50)).toBe('0.50');
+    expect(formatBpsPl(3333)).toBe('33,33%');
   });
 });

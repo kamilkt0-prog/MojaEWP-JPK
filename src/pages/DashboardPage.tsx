@@ -7,6 +7,7 @@ import {
   HeartPulse,
   Plus,
   TrendingUp,
+  Truck,
   Wallet,
 } from 'lucide-react';
 import { DOCUMENT_TYPE_LABELS, RYCZALT_RATE_MAP } from '../domain/dictionaries';
@@ -18,11 +19,18 @@ import {
   getNext20thDeadlineInfo,
   sumGrosze,
 } from '../domain/money';
-import type { AppRoute, AppSettings, RevenueEntry, ValidationIssue } from '../domain/types';
+import type {
+  AppRoute,
+  AppSettings,
+  FixedAssetEntry,
+  RevenueEntry,
+  ValidationIssue,
+} from '../domain/types';
 
 interface DashboardPageProps {
   settings: AppSettings;
   entries: RevenueEntry[];
+  fixedAssets: FixedAssetEntry[];
   issues: ValidationIssue[];
   onNavigate: (route: AppRoute) => void;
 }
@@ -30,10 +38,15 @@ interface DashboardPageProps {
 export function DashboardPage({
   settings,
   entries,
+  fixedAssets,
   issues,
   onNavigate,
 }: DashboardPageProps) {
   const activeEntries = entries.filter((e) => e.status === 'ACTIVE');
+  const activeAssets = fixedAssets.filter((a) => !a.disposal);
+  const activeAssetsValueGrosze = sumGrosze(
+    activeAssets.map((a) => a.updatedInitialValueGrosze ?? a.initialValueGrosze),
+  );
   const annualRevenueGrosze = sumGrosze(activeEntries.map(getEntryTotalGrosze));
 
   // Wyliczenie ryczałtu w groszach wyłącznie w arytmetyce całkowitej (z opcjonalnym ZUS)
@@ -295,6 +308,31 @@ export function DashboardPage({
             </div>
           </div>
         </div>
+      </section>
+
+      {/* Karta skrótu Wykazu ST i WNiP */}
+      <section className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-[#0F2942]">
+            <Truck className="h-5 w-5" />
+          </span>
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">
+              Wykaz Środków Trwałych i WNiP (JPK_ST(1) — węzeł EWP)
+            </h3>
+            <p className="text-xs text-slate-500 tabular-nums">
+              Aktywne składniki: <strong>{activeAssets.length}</strong> • Wartość początkowa / zakt.:{' '}
+              <strong>{formatGroszePln(activeAssetsValueGrosze)}</strong>
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => onNavigate('fixed-assets')}
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-100 sm:text-sm"
+        >
+          Otwórz wykaz i PDF <ArrowRight className="h-4 w-4" />
+        </button>
       </section>
 
       {/* Ostatnie wpisy */}

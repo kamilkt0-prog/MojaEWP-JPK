@@ -128,9 +128,64 @@ export type JpkGenerationResult =
       errors: ValidationIssue[];
     };
 
+export type AssetKind = 'ST' | 'WNIP';
+
+/** Słownik tns:TNabycia ze schematu JPK_ST(1) v1-2 */
+export type AssetAcquisitionCode = 'S' | 'D' | 'N' | 'W' | 'F' | 'I';
+
+/** Słownik tns:TWykreslenie ze schematu JPK_ST(1) v1-2 */
+export type AssetDisposalReasonCode = 'S' | 'X' | 'K' | 'D' | 'N' | 'I';
+
+/** Słownik etd:TWybor1_2 (F_16: 1 = TAK, 2 = NIE) */
+export type AssetReclassification = '1' | '2';
+
+export interface AssetDisposalInfo {
+  date: string;                    // -> F_12 (RRRR-MM-DD)
+  reason: AssetDisposalReasonCode; // -> F_13
+  documentNumber: string;          // -> F_14 (1–256 znaków)
+  ksefNumbers: string[];           // -> KSeF/F_15 (opcjonalne, 1..∞ gdy podane)
+}
+
+export interface FixedAssetEntry {
+  id: string;
+  lp: number;                         // -> F_1 (TNaturalnyJPK > 0)
+  assetKind: AssetKind;               // 'ST' -> F_2, 'WNIP' -> F_3 (ścisły choice!)
+  acquisitionDate: string;            // -> F_2 albo F_3 (RRRR-MM-DD)
+  acceptanceDate: string;             // -> F_4 (RRRR-MM-DD)
+  acceptanceDocumentNumber?: string;  // -> F_5 (opcjonalne, 1–256 znaków)
+  acquisitionType: AssetAcquisitionCode; // -> F_6
+  name: string;                       // -> F_7 (1–256 znaków)
+  kstSymbol?: string;                 // -> F_8 (opcjonalne, 1–256 znaków)
+  /** Stawka amortyzacji w setnych procenta (0–10000), np. 2000 = 20.00%, 3333 = 33.33%. Zero float! */
+  depreciationRateBps: number;        // -> F_9 (etd:TProcentowy)
+  initialValueGrosze: number;         // -> F_10 (w groszach, integer)
+  updatedInitialValueGrosze?: number; // -> F_11 (opcjonalne, w groszach, integer)
+  disposal?: AssetDisposalInfo;       // -> F_12..F_14 + opcjonalne KSeF/F_15
+  reclassification: AssetReclassification; // -> F_16 (domyślnie '2')
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type JpkStGenerationResult =
+  | {
+      ok: true;
+      xml: string;
+      rowCount: number;
+      activeCount: number;
+      disposedCount: number;
+      totalInitialValueGrosze: number;
+      totalActiveInitialValueGrosze: number;
+      totalEffectiveActiveValueGrosze: number;
+    }
+  | {
+      ok: false;
+      errors: ValidationIssue[];
+    };
+
 export type AppRoute =
   | 'dashboard'
   | 'ledger'
+  | 'fixed-assets'
   | 'quick-add'
   | 'jpk-center'
   | 'settings';

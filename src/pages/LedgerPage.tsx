@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   Ban,
   CheckCircle2,
+  FileDown,
   LayoutList,
   RotateCcw,
   Search,
@@ -14,15 +15,24 @@ import {
   RYCZALT_RATES,
 } from '../domain/dictionaries';
 import { formatGroszePln, getEntryTotalGrosze, sumGrosze } from '../domain/money';
-import type { DocumentType, RevenueEntry, RyczaltRate } from '../domain/types';
+import { buildEwpPdfDocument } from '../domain/pdfDocuments';
+import type {
+  AppSettings,
+  DocumentType,
+  RevenueEntry,
+  RyczaltRate,
+} from '../domain/types';
+import { downloadPdfDocument } from '../utils/pdfDownload';
 
 interface LedgerPageProps {
+  settings: AppSettings;
   entries: RevenueEntry[];
   onToggleStatus: (id: string) => Promise<void>;
 }
 
-export function LedgerPage({ entries, onToggleStatus }: LedgerPageProps) {
+export function LedgerPage({ settings, entries, onToggleStatus }: LedgerPageProps) {
   const [viewMode, setViewMode] = useState<'modern' | 'official'>('modern');
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [search, setSearch] = useState('');
   const [rateFilter, setRateFilter] = useState<RyczaltRate | 'ALL'>('ALL');
   const [typeFilter, setTypeFilter] = useState<DocumentType | 'ALL'>('ALL');
@@ -102,11 +112,35 @@ export function LedgerPage({ entries, onToggleStatus }: LedgerPageProps) {
           </button>
         </div>
 
-        <div className="text-sm font-medium text-slate-600 tabular-nums">
-          Suma aktywnych:{' '}
-          <span className="font-bold text-slate-900">
-            {formatGroszePln(totalFilteredGrosze)}
-          </span>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="text-sm font-medium text-slate-600 tabular-nums">
+            Suma aktywnych:{' '}
+            <span className="font-bold text-slate-900">
+              {formatGroszePln(totalFilteredGrosze)}
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={downloadingPdf}
+            onClick={async () => {
+              setDownloadingPdf(true);
+              try {
+                const built = buildEwpPdfDocument({
+                  settings,
+                  entries: filteredEntries,
+                  dateFrom: `${settings.taxYear}-01-01`,
+                  dateTo: `${settings.taxYear}-12-31`,
+                });
+                await downloadPdfDocument(built.docDefinition, built.fileName);
+              } finally {
+                setDownloadingPdf(false);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#0F2942] shadow-xs hover:bg-slate-50 disabled:opacity-60"
+          >
+            <FileDown className="h-4 w-4 text-teal-700" />
+            {downloadingPdf ? 'Generuję PDF…' : 'Pobierz PDF (17 kol.)'}
+          </button>
         </div>
       </div>
 

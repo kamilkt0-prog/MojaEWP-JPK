@@ -118,6 +118,60 @@ export function formatGroszePln(grosze: number, withCurrency = true): string {
 }
 
 /**
+ * Sprawdza, czy stawka amortyzacyjna (F_9) jest bezpieczną liczbą całkowitą
+ * w setnych procenta (punkty bazowe 0–10000, np. 2000 = 20.00%, 3333 = 33.33%).
+ */
+export function assertBasisPoints(bps: number): number {
+  if (!Number.isSafeInteger(bps) || bps < 0 || bps > 10_000) {
+    throw new Error(
+      `Stawka amortyzacyjna w setnych procenta musi być liczbą całkowitą z zakresu 0–10000 (otrzymano: ${String(bps)}).`,
+    );
+  }
+  return bps;
+}
+
+/**
+ * Parsuje stawkę procentową (np. "20", "33,33", "0.5", "100%") na liczbę całkowitą
+ * w setnych procenta (0–10000) BEZ użycia parseFloat.
+ */
+export function parsePercentToBps(input: string): number | null {
+  const cleaned = input.trim().replace(/[\s\u00A0]/g, '').replace(/%$/, '');
+  if (!cleaned) return null;
+
+  const normalized = cleaned.replace(',', '.');
+  const match = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(normalized);
+  if (!match) return null;
+
+  const whole = Number(match[1] ?? '0');
+  const fracRaw = match[2] ?? '';
+  const frac = Number(fracRaw.padEnd(2, '0'));
+  const bps = whole * 100 + frac;
+
+  if (bps < 0 || bps > 10_000) return null;
+  return bps;
+}
+
+/**
+ * Formatuje stawkę amortyzacyjną do formatu etd:TProcentowy ("0.00"–"100.00").
+ */
+export function formatBpsXml(bps: number): string {
+  assertBasisPoints(bps);
+  const whole = Math.floor(bps / 100);
+  const frac = bps % 100;
+  return `${whole}.${String(frac).padStart(2, '0')}`;
+}
+
+/**
+ * Formatuje stawkę amortyzacyjną po polsku (np. "20,00%").
+ */
+export function formatBpsPl(bps: number, withPercent = true): string {
+  assertBasisPoints(bps);
+  const whole = Math.floor(bps / 100);
+  const frac = bps % 100;
+  return `${whole},${String(frac).padStart(2, '0')}${withPercent ? '%' : ''}`;
+}
+
+/**
  * Wylicza ryczałt w groszach wyłącznie w arytmetyce całkowitej (half-up).
  * Np. dla stawki 5,5% (55 promili): round(amountGrosze * 55 / 1000).
  */

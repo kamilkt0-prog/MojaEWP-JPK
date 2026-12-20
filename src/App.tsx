@@ -3,18 +3,23 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Layout } from './components/Layout';
 import { OnboardingModal } from './components/OnboardingModal';
 import {
+  addFixedAsset,
   addRevenueEntry,
   clearAllEntries,
   db,
+  deleteFixedAsset,
   ensureInitialData,
   resetDemoData,
   saveSettings,
   toggleEntryStatus,
+  updateFixedAsset,
 } from './db/database';
+import { validateFixedAsset } from './domain/jpkStValidators';
 import { DEFAULT_SETTINGS, normalizeSettings } from './domain/sampleData';
 import type { AppRoute, AppSettings } from './domain/types';
 import { validateEntry, validateSettingsForJpk } from './domain/validators';
 import { DashboardPage } from './pages/DashboardPage';
+import { FixedAssetsPage } from './pages/FixedAssetsPage';
 import { JpkCenterPage } from './pages/JpkCenterPage';
 import { LedgerPage } from './pages/LedgerPage';
 import { QuickAddPage } from './pages/QuickAddPage';
@@ -35,14 +40,25 @@ export function App() {
     [rawSettings],
   );
   const entries = useLiveQuery(() => db.entries.toArray(), []) ?? [];
+  const fixedAssets = useLiveQuery(() => db.fixedAssets.toArray(), []) ?? [];
 
-  const allIssues = useMemo(() => {
+  const ewpIssues = useMemo(() => {
     const list = [...validateSettingsForJpk(settings)];
     for (const entry of entries) {
       list.push(...validateEntry(entry, entries));
     }
     return list;
   }, [settings, entries]);
+
+  const stIssues = useMemo(() => {
+    const list = [...validateSettingsForJpk(settings)];
+    for (const asset of fixedAssets) {
+      list.push(...validateFixedAsset(asset, fixedAssets));
+    }
+    return list;
+  }, [settings, fixedAssets]);
+
+  const totalIssueCount = ewpIssues.length + stIssues.length - validateSettingsForJpk(settings).length;
 
   const handleSaveSettings = async (next: AppSettings) => {
     await saveSettings(next);
@@ -65,19 +81,35 @@ export function App() {
         activeRoute={activeRoute}
         onNavigate={setActiveRoute}
         settings={settings}
-        issueCount={allIssues.length}
+        issueCount={Math.max(0, totalIssueCount)}
         onOpenOnboarding={() => setShowOnboarding(true)}
       >
         {activeRoute === 'dashboard' && (
           <DashboardPage
             settings={settings}
             entries={entries}
-            issues={allIssues}
+            fixedAssets={fixedAssets}
+            issues={ewpIssues}
             onNavigate={setActiveRoute}
           />
         )}
         {activeRoute === 'ledger' && (
-          <LedgerPage entries={entries} onToggleStatus={toggleEntryStatus} />
+          <LedgerPage
+            settings={settings}
+            entries={entries}
+            onToggleStatus={toggleEntryStatus}
+          />
+        )}
+        {activeRoute === 'fixed-assets' && (
+          <FixedAssetsPage
+            settings={settings}
+            assets={fixedAssets}
+            onAdd={async (asset) => {
+              await addFixedAsset(asset);
+            }}
+            onUpdate={updateFixedAsset}
+            onDelete={deleteFixedAsset}
+          />
         )}
         {activeRoute === 'quick-add' && (
           <QuickAddPage
@@ -90,7 +122,13 @@ export function App() {
           />
         )}
         {activeRoute === 'jpk-center' && (
-          <JpkCenterPage settings={settings} entries={entries} issues={allIssues} />
+          <JpkCenterPage
+            settings={settings}
+            entries={entries}
+            fixedAssets={fixedAssets}
+            ewpIssues={ewpIssues}
+            stIssues={stIssues}
+          />
         )}
         {activeRoute === 'settings' && (
           <SettingsPage
