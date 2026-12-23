@@ -11,7 +11,7 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import { resolveAppNow } from '../domain/appClock';
+import { formatLocalDateIso, resolveAppNow } from '../domain/appClock';
 import {
   ASSET_ACQUISITION_LABELS,
   ASSET_ACQUISITION_PLAIN_LABELS,
@@ -52,7 +52,7 @@ interface FixedAssetsPageProps {
 
 interface AssetModalProps {
   initial?: FixedAssetEntry;
-  taxYear: number;
+  defaultDate: string;
   onSave: (
     data: Omit<FixedAssetEntry, 'id' | 'lp' | 'createdAt' | 'updatedAt'>,
     existing?: FixedAssetEntry,
@@ -60,13 +60,13 @@ interface AssetModalProps {
   onClose: () => void;
 }
 
-function AssetModal({ initial, taxYear, onSave, onClose }: AssetModalProps) {
+function AssetModal({ initial, defaultDate, onSave, onClose }: AssetModalProps) {
   const [assetKind, setAssetKind] = useState<AssetKind>(initial?.assetKind ?? 'ST');
   const [acquisitionDate, setAcquisitionDate] = useState(
-    initial?.acquisitionDate ?? `${taxYear}-01-15`,
+    initial?.acquisitionDate ?? defaultDate,
   );
   const [acceptanceDate, setAcceptanceDate] = useState(
-    initial?.acceptanceDate ?? `${taxYear}-01-15`,
+    initial?.acceptanceDate ?? defaultDate,
   );
   const [acceptanceDocNo, setAcceptanceDocNo] = useState(
     initial?.acceptanceDocumentNumber ?? '',
@@ -89,7 +89,7 @@ function AssetModal({ initial, taxYear, onSave, onClose }: AssetModalProps) {
   );
   const [isDisposed, setIsDisposed] = useState(Boolean(initial?.disposal));
   const [disposalDate, setDisposalDate] = useState(
-    initial?.disposal?.date ?? `${taxYear}-01-20`,
+    initial?.disposal?.date ?? defaultDate,
   );
   const [disposalReason, setDisposalReason] = useState<AssetDisposalReasonCode>(
     initial?.disposal?.reason ?? 'S',
@@ -637,12 +637,14 @@ export function FixedAssetsPage({
   const handleDownloadPdf = async () => {
     setDownloadingPdf(true);
     try {
+      const appNow = resolveAppNow(settings.clock);
+      const currentYear = appNow.getFullYear();
       const built = buildStPdfDocument({
         settings,
         assets: sortedAssets,
-        dateFrom: `${settings.taxYear}-01-01`,
-        dateTo: `${settings.taxYear}-12-31`,
-        generatedAt: resolveAppNow(settings.clock),
+        dateFrom: `${currentYear}-01-01`,
+        dateTo: `${currentYear}-12-31`,
+        generatedAt: appNow,
       });
       await downloadPdfDocument(built.docDefinition, built.fileName);
     } finally {
@@ -1061,7 +1063,7 @@ export function FixedAssetsPage({
       {editing && (
         <AssetModal
           initial={editing === 'new' ? undefined : editing}
-          taxYear={settings.taxYear}
+          defaultDate={formatLocalDateIso(resolveAppNow(settings.clock))}
           onSave={handleSave}
           onClose={() => setEditing(null)}
         />

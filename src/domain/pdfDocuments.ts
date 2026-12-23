@@ -1,4 +1,5 @@
 import type { Content, TDocumentDefinitions, TableCell } from 'pdfmake/interfaces';
+import { POLISH_MONTH_NAMES } from './deadlines';
 import {
   ASSET_ACQUISITION_PLAIN_LABELS,
   ASSET_DISPOSAL_PLAIN_LABELS,
@@ -33,6 +34,122 @@ function formatGeneratedDatePl(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+/**
+ * Formatuje zakres dat na czytelną etykietę okresu po polsku:
+ * - pełny rok (YYYY-01-01..YYYY-12-31) -> "YYYY" (np. "2027")
+ * - pełny miesiąc -> "<Miesiąc> <Rok>" (np. "Styczeń 2027", "Luty 2028")
+ * - inny zakres -> "YYYY-MM-DD — YYYY-MM-DD"
+ */
+export function formatPeriodLabelPl(dateFrom: string, dateTo: string): string {
+  const fromMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateFrom.trim());
+  const toMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateTo.trim());
+  if (!fromMatch || !toMatch) {
+    return `${dateFrom} — ${dateTo}`;
+  }
+
+  const fromYear = Number(fromMatch[1]);
+  const fromMonth = Number(fromMatch[2]);
+  const fromDay = Number(fromMatch[3]);
+  const toYear = Number(toMatch[1]);
+  const toMonth = Number(toMatch[2]);
+  const toDay = Number(toMatch[3]);
+
+  if (
+    fromYear === toYear &&
+    fromMonth === 1 &&
+    fromDay === 1 &&
+    toMonth === 12 &&
+    toDay === 31
+  ) {
+    return String(fromYear);
+  }
+
+  if (fromYear === toYear && fromMonth === toMonth && fromMonth >= 1 && fromMonth <= 12) {
+    const lastDayOfMonth = new Date(fromYear, fromMonth, 0).getDate();
+    if (fromDay === 1 && toDay === lastDayOfMonth) {
+      const monthName = POLISH_MONTH_NAMES[fromMonth - 1] ?? String(fromMonth);
+      return `${monthName} ${fromYear}`;
+    }
+  }
+
+  return `${dateFrom} — ${dateTo}`;
+}
+
+/**
+ * Wyznacza zakres dat i etykietę nagłówka dla wybranego filtra miesiąca w Ewidencji.
+ */
+export function getLedgerPeriodRange(
+  year: number,
+  monthFilter: string,
+): { dateFrom: string; dateTo: string; label: string } {
+  if (/^(0[1-9]|1[0-2])$/.test(monthFilter)) {
+    const monthNum = Number(monthFilter);
+    const lastDay = new Date(year, monthNum, 0).getDate();
+    const dateFrom = `${year}-${monthFilter}-01`;
+    const dateTo = `${year}-${monthFilter}-${String(lastDay).padStart(2, '0')}`;
+    return {
+      dateFrom,
+      dateTo,
+      label: formatPeriodLabelPl(dateFrom, dateTo),
+    };
+  }
+
+  const dateFrom = `${year}-01-01`;
+  const dateTo = `${year}-12-31`;
+  return {
+    dateFrom,
+    dateTo,
+    label: formatPeriodLabelPl(dateFrom, dateTo),
+  };
+}
+
+/**
+ * Zwraca posortowaną malejąco listę lat podatkowych dostępnych w selektorze:
+ * - bieżący rok z zegara aplikacji,
+ * - opcjonalnie rok poprzedni (do rozliczeń rocznych na początku nowego roku),
+ * - wszystkie poprawne lata występujące w datach przychodów (K_3).
+ */
+export function getAvailableTaxYears(
+  entries: readonly RevenueEntry[],
+  appYear: number,
+  includePreviousYear = true,
+): number[] {
+  const years = new Set<number>([appYear]);
+  if (includePreviousYear) {
+    years.add(appYear - 1);
+  }
+  for (const entry of entries) {
+    const y = Number(entry.revenueDate.slice(0, 4));
+    if (Number.isInteger(y) && y >= 1900 && y <= 2050) {
+      years.add(y);
+    }
+  }
+  return Array.from(years).sort((a, b) => b - a);
+}
+
+/**
+ * Wyznacza domyślny rok podatkowy:
+ * - jeśli w bazie są wpisy z bieżącego roku aplikacji (appYear) -> zwraca appYear,
+ * - jeśli są wpisy tylko z innych lat (np. dane demo 2027 przy zegarze 2026) -> najnowszy rok ze wpisów,
+ * - jeśli baza jest pusta -> zwraca appYear.
+ */
+export function resolveDefaultTaxYear(
+  entries: readonly RevenueEntry[],
+  appYear: number,
+): number {
+  const entryYears = new Set<number>();
+  for (const entry of entries) {
+    const y = Number(entry.revenueDate.slice(0, 4));
+    if (Number.isInteger(y) && y >= 1900 && y <= 2050) {
+      entryYears.add(y);
+    }
+  }
+  if (entryYears.size === 0 || entryYears.has(appYear)) {
+    return appYear;
+  }
+  return Math.max(...entryYears);
+}
+
 export interface EwpPdfBuildResult {
   docDefinition: TDocumentDefinitions;
   fileName: string;
@@ -50,10 +167,12 @@ export function buildEwpPdfDocument(params: {
   entries: readonly RevenueEntry[];
   dateFrom: string;
   dateTo: string;
+  periodLabel?: string;
   generatedAt?: Date;
 }): EwpPdfBuildResult {
   const { settings, entries, dateFrom, dateTo } = params;
   const generatedAt = params.generatedAt ?? new Date();
+  const periodLabel = params.periodLabel ?? formatPeriodLabelPl(dateFrom, dateTo);
 
   const activeEntries = [...entries]
     .filter(
@@ -181,7 +300,7 @@ export function buildEwpPdfDocument(params: {
       margin: [0, 0, 0, 2],
     },
     {
-      text: `Wzór urzędowy 17-kolumnowy (Dz.U. 2025 poz. 1294) • Zgodne z JPK_EWP(4) v1-0 • Okres: ${dateFrom} — ${dateTo}`,
+      text: `Wzór urzędowy 17-kolumnowy (Dz.U. 2025 poz. 1294) • Zgodne z JPK_EWP(4) v1-0 • Okres: ${periodLabel}`,
       fontSize: 8,
       color: '#475569',
       margin: [0, 0, 0, 3],
@@ -250,7 +369,7 @@ export function buildEwpPdfDocument(params: {
     footer: (currentPage: number, pageCount: number) => ({
       columns: [
         {
-          text: `MojaEWP-JPK • Ewidencja Przychodów (${dateFrom} – ${dateTo})`,
+          text: 'MojaEWP-JPK • Ewidencja Przychodów',
           fontSize: 6.5,
           color: '#64748B',
           margin: [18, 6, 0, 0],
@@ -440,7 +559,7 @@ export function buildStPdfDocument(params: {
       margin: [0, 0, 0, 2],
     },
     {
-      text: `Wykaz dla podmiotów prowadzących ewidencję przychodów (ryczałt) • Okres: ${dateFrom} — ${dateTo}`,
+      text: `Wykaz dla podmiotów prowadzących ewidencję przychodów (ryczałt) • Okres: ${formatPeriodLabelPl(dateFrom, dateTo)}`,
       fontSize: 8,
       color: '#475569',
       margin: [0, 0, 0, 3],
@@ -512,7 +631,7 @@ export function buildStPdfDocument(params: {
     footer: (currentPage: number, pageCount: number) => ({
       columns: [
         {
-          text: `MojaEWP-JPK • Wykaz ST i WNiP — JPK_ST(1) EWP (${dateFrom} – ${dateTo})`,
+          text: 'MojaEWP-JPK • Wykaz ST i WNiP — JPK_ST(1) EWP',
           fontSize: 6.5,
           color: '#64748B',
           margin: [18, 6, 0, 0],

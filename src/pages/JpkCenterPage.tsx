@@ -27,7 +27,12 @@ import {
   formatGroszePln,
   sumGrosze,
 } from '../domain/money';
-import { buildEwpPdfDocument, buildStPdfDocument } from '../domain/pdfDocuments';
+import {
+  buildEwpPdfDocument,
+  buildStPdfDocument,
+  getAvailableTaxYears,
+  resolveDefaultTaxYear,
+} from '../domain/pdfDocuments';
 import type {
   AppSettings,
   FixedAssetEntry,
@@ -109,10 +114,24 @@ export function JpkCenterPage({
   onFixFixedAsset,
   onFixSettings,
 }: JpkCenterPageProps) {
+  const appYear = resolveAppNow(settings.clock).getFullYear();
+  const availableYears = useMemo(
+    () => getAvailableTaxYears(entries, appYear, true),
+    [entries, appYear],
+  );
+  const [selectedTaxYear, setSelectedTaxYear] = useState<number>(() =>
+    resolveDefaultTaxYear(entries, appYear),
+  );
   const [activeTab, setActiveTab] = useState<'ewp' | 'st'>('ewp');
   const [celZlozenia, setCelZlozenia] = useState<JpkCelZlozenia>('1');
-  const [dateFrom, setDateFrom] = useState(`${settings.taxYear}-01-01`);
-  const [dateTo, setDateTo] = useState(`${settings.taxYear}-12-31`);
+  const [dateFrom, setDateFrom] = useState(() => {
+    const yr = resolveDefaultTaxYear(entries, appYear);
+    return `${yr}-01-01`;
+  });
+  const [dateTo, setDateTo] = useState(() => {
+    const yr = resolveDefaultTaxYear(entries, appYear);
+    return `${yr}-12-31`;
+  });
   const [showXmlPreview, setShowXmlPreview] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [copiedPit28, setCopiedPit28] = useState(false);
@@ -170,9 +189,10 @@ export function JpkCenterPage({
       : stResult.ok
         ? stResult.xml
         : null;
+  const effectiveTaxYear = Number(dateFrom.slice(0, 4)) || selectedTaxYear;
   const currentFileName = getJpkFileName(
     currentJpkType,
-    settings.taxYear,
+    effectiveTaxYear,
     celZlozenia,
     dateFrom,
     dateTo,
@@ -328,7 +348,7 @@ export function JpkCenterPage({
     try {
       await onSaveUpo({
         jpkType: currentJpkType,
-        taxYear: settings.taxYear,
+        taxYear: effectiveTaxYear,
         celZlozenia,
         dateFrom,
         dateTo,
@@ -487,8 +507,8 @@ export function JpkCenterPage({
               onClick={() => {
                 setCelZlozenia(opt.id);
                 if (opt.id === '1' || opt.id === '2') {
-                  setDateFrom(`${settings.taxYear}-01-01`);
-                  setDateTo(`${settings.taxYear}-12-31`);
+                  setDateFrom(`${selectedTaxYear}-01-01`);
+                  setDateTo(`${selectedTaxYear}-12-31`);
                 }
               }}
               className={`rounded-xl border p-3.5 text-left transition ${
@@ -503,7 +523,28 @@ export function JpkCenterPage({
           ))}
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">
+              Rok podatkowy
+            </label>
+            <select
+              value={selectedTaxYear}
+              onChange={(e) => {
+                const yr = Number(e.target.value);
+                setSelectedTaxYear(yr);
+                setDateFrom(`${yr}-01-01`);
+                setDateTo(`${yr}-12-31`);
+              }}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm tabular-nums outline-none focus:border-teal-600"
+            >
+              {availableYears.map((yr) => (
+                <option key={yr} value={yr}>
+                  Rok {yr}
+                </option>
+              ))}
+            </select>
+          </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-600">
               Data początkowa (DataOd)

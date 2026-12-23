@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
@@ -20,7 +20,12 @@ import {
   RYCZALT_RATES,
 } from '../domain/dictionaries';
 import { formatGroszePln, getEntryTotalGrosze, sumGrosze } from '../domain/money';
-import { buildEwpPdfDocument } from '../domain/pdfDocuments';
+import {
+  buildEwpPdfDocument,
+  getAvailableTaxYears,
+  getLedgerPeriodRange,
+  resolveDefaultTaxYear,
+} from '../domain/pdfDocuments';
 import type {
   AppSettings,
   DocumentType,
@@ -72,6 +77,21 @@ export function LedgerPage({
   const [monthFilter, setMonthFilter] = useState<string>('ALL');
   const [onlyWarnings, setOnlyWarnings] = useState(false);
 
+  const appYear = resolveAppNow(settings.clock).getFullYear();
+  const availableYears = useMemo(
+    () => getAvailableTaxYears(entries, appYear, true),
+    [entries, appYear],
+  );
+  const [selectedYear, setSelectedYear] = useState<number>(() =>
+    resolveDefaultTaxYear(entries, appYear),
+  );
+
+  useEffect(() => {
+    if (!availableYears.includes(selectedYear)) {
+      setSelectedYear(resolveDefaultTaxYear(entries, appYear));
+    }
+  }, [availableYears, selectedYear, entries, appYear]);
+
   const issuesByEntryId = useMemo(() => {
     const map = new Map<string, ValidationIssue[]>();
     for (const entry of entries) {
@@ -94,6 +114,7 @@ export function LedgerPage({
         if (rateFilter !== 'ALL' && !entry.lines.some((l) => l.rate === rateFilter)) {
           return false;
         }
+        if (entry.revenueDate.slice(0, 4) !== String(selectedYear)) return false;
         if (monthFilter !== 'ALL' && entry.revenueDate.slice(5, 7) !== monthFilter) {
           return false;
         }
@@ -109,10 +130,16 @@ export function LedgerPage({
           (entry.notes ?? '').toLowerCase().includes(q)
         );
       });
-  }, [entries, search, rateFilter, typeFilter, monthFilter, onlyWarnings, issuesByEntryId]);
+  }, [entries, search, rateFilter, typeFilter, selectedYear, monthFilter, onlyWarnings, issuesByEntryId]);
 
   const activeFiltered = filteredEntries.filter((e) => e.status === 'ACTIVE');
   const totalFilteredGrosze = sumGrosze(activeFiltered.map(getEntryTotalGrosze));
+
+  // Wyznaczenie etykiety okresu dla nagłówka tabeli urzędowej, wydruku i pliku PDF
+  const ledgerPeriod = useMemo(
+    () => getLedgerPeriodRange(selectedYear, monthFilter),
+    [selectedYear, monthFilter],
+  );
 
   // Sumy kolumn dla tabeli 17-kolumnowej
   const columnTotals = useMemo(() => {
@@ -218,8 +245,9 @@ export function LedgerPage({
                 const built = buildEwpPdfDocument({
                   settings,
                   entries: filteredEntries,
-                  dateFrom: `${settings.taxYear}-01-01`,
-                  dateTo: `${settings.taxYear}-12-31`,
+                  dateFrom: ledgerPeriod.dateFrom,
+                  dateTo: ledgerPeriod.dateTo,
+                  periodLabel: ledgerPeriod.label,
                   generatedAt: resolveAppNow(settings.clock),
                 });
                 await downloadPdfDocument(built.docDefinition, built.fileName);
@@ -236,7 +264,7 @@ export function LedgerPage({
       </div>
 
       {/* Filtry */}
-      <div className="no-print grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="no-print grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
         <div className="relative lg:col-span-2">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
@@ -248,6 +276,19 @@ export function LedgerPage({
           />
         </div>
         <select
+          aria-label="Rok podatkowy"
+          value={selectedYear}
+          onChange={(e) => setSelectedYear(Number(e.target.value))}
+          className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 tabular-nums outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15"
+        >
+          {availableYears.map((yr) => (
+            <option key={yr} value={yr}>
+              Rok {yr}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Miesiąc"
           value={monthFilter}
           onChange={(e) => setMonthFilter(e.target.value)}
           className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15"
@@ -608,7 +649,7 @@ export function LedgerPage({
         <div className="overflow-hidden rounded-2xl border border-slate-300 bg-white shadow-xs print:border-0 print:shadow-none print:rounded-none">
           <div className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-600">
             <strong className="text-slate-900">Ewidencja Przychodów — wzór 17-kolumnowy</strong>{' '}
-            (Dz.U. 2025 poz. 1294) • Rok {settings.taxYear} • NIP: {settings.nip || '—'}
+            (Dz.U. 2025 poz. 1294) • {ledgerPeriod.label} • NIP: {settings.nip || '—'}
           </div>
           <div className="overflow-x-auto print:overflow-visible">
             <table className="min-w-[1380px] w-full border-collapse text-xs">
